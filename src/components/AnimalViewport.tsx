@@ -5,8 +5,27 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { enhanceAnimalRigAndClips } from '../utils/animationEnhancer';
+import {
+  STAGE_BACKDROPS,
+  type StageBackdropId,
+  type GroundMode,
+  type ShadingInspectMode,
+} from '../data/studioPresets';
+import type { SnapViewDirection } from './AxisGizmo';
 
-export type BackdropTheme = 'obsidian' | 'blueprint' | 'dusk';
+export interface LightingConfig {
+  keyColor: string;
+  keyIntensity: number;
+  keyAzimuth: number;
+  keyElevation: number;
+  fillSkyColor: string;
+  fillGroundColor: string;
+  fillIntensity: number;
+  rimColor: string;
+  rimIntensity: number;
+  exposure: number;
+  shadowOpacity: number;
+}
 
 export interface ModelStats {
   triangles: number;
@@ -18,9 +37,10 @@ export interface ModelStats {
 
 export interface ViewportHandle {
   resetCamera: () => void;
+  snapCameraView: (dir: SnapViewDirection) => void;
   seekToTime: (timeSec: number) => void;
   stepFrame: (deltaFrames: number) => void;
-  captureScreenshot: (filename: string) => void;
+  capturePhoto: (options: { filename: string; scale: 1 | 2 | 4; transparent: boolean }) => void;
   getExportableData: () => {
     exportRoot: THREE.Object3D | null;
     clips: THREE.AnimationClip[];
@@ -35,22 +55,45 @@ interface AnimalViewportProps {
   playbackSpeed: number;
   loopMode: 'loop' | 'once';
   showSkeleton: boolean;
-  showWireframe: boolean;
+  shadingMode: ShadingInspectMode;
   showMesh: boolean;
-  showGrid: boolean;
+  groundMode: GroundMode;
   inPlace: boolean;
   autoRotate: boolean;
-  backdrop: BackdropTheme;
+  focalLengthMm: number;
+  backdropId: StageBackdropId;
+  customBackdropHex: string;
+  lighting: LightingConfig;
+  cameraQuatRef: React.MutableRefObject<THREE.Quaternion>;
   onModelLoaded: (clips: THREE.AnimationClip[], stats: ModelStats) => void;
   onLoadStateChange: (loading: boolean, error: string | null) => void;
   onTimeUpdate: (currentTime: number, duration: number) => void;
 }
 
-const BACKDROP_COLORS: Record<BackdropTheme, { bg: number; fog: number; grid1: number; grid2: number }> = {
-  obsidian: { bg: 0x11141c, fog: 0x11141c, grid1: 0x334155, grid2: 0x1e293b },
-  blueprint: { bg: 0x0d1b2a, fog: 0x0d1b2a, grid1: 0x1d4ed8, grid2: 0x172554 },
-  dusk: { bg: 0x1c1614, fog: 0x1c1614, grid1: 0x78350f, grid2: 0x29201b },
-};
+/**
+ * 生成高平滑度摄影棚径向渐变无影背景贴图（消除硬地平线，复刻 Resonance Studio 棚拍质感）
+ */
+function createCycloramaTexture(centerHex: string, edgeHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(512, 460, 60, 512, 512, 680);
+  grad.addColorStop(0, centerHex);
+  grad.addColorStop(1, edgeHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 35mm 全画幅等效焦距转垂直视场角 (FOV) */
+function focalLengthToFov(mm: number): number {
+  const clamped = Math.max(20, Math.min(100, mm));
+  return (2 * Math.atan(24 / (2 * clamped)) * 180) / Math.PI;
+}
 
 export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((props, ref) => {
   const {
@@ -61,12 +104,16 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     playbackSpeed,
     loopMode,
     showSkeleton,
-    showWireframe,
+    shadingMode,
     showMesh,
-    showGrid,
+    groundMode,
     inPlace,
     autoRotate,
-    backdrop,
+    focalLengthMm,
+    backdropId,
+    customBackdropHex,
+    lighting,
+    cameraQuatRef,
     onModelLoaded,
     onLoadStateChange,
     onTimeUpdate,
@@ -74,15 +121,21 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // 核心 Three.js 引用池
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const gridHelperRef = useRef<THREE.GridHelper | null>(null);
-  const shadowPlaneRef = useRef<THREE.Mesh | null>(null);
+  const bgTextureRef = useRef<THREE.CanvasTexture | null>(null);
 
-  // 模型与骨骼动画状态
+  // 灯光与地面引用
+  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const shadowPlaneRef = useRef<THREE.Mesh | null>(null);
+  const gridHelperRef = useRef<THREE.GridHelper | null>(null);
+  const pedestalGroupRef = useRef<THREE.Group | null>(null);
+
+  // 模型与动画引用
   const modelStageRef = useRef<THREE.Group | null>(null);
   const currentDisplaySceneRef = useRef<THREE.Group | null>(null);
   const pristineExportSceneRef = useRef<THREE.Object3D | null>(null);
@@ -91,15 +144,26 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
   const activeActionRef = useRef<THREE.AnimationAction | null>(null);
   const clipsRef = useRef<THREE.AnimationClip[]>([]);
   const rootBoneRef = useRef<THREE.Bone | null>(null);
-  const rootBoneBaseXZRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
+  const canLockRootDriftRef = useRef<boolean>(false);
+  const rootWorldStartXZRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
+  const stageBaseXZRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
 
-  // 实时可变参数同步到渲染循环，避免重建 WebGL 上下文
+  // 保存原始材质以支持一键切换白模 (Clay) 并无损还原
+  const originalMaterialsMapRef = useRef<WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>>(new WeakMap());
+  const clayMaterialRef = useRef<THREE.MeshStandardMaterial>(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6e8ec,
+      roughness: 0.58,
+      metalness: 0.06,
+    })
+  );
+
   const runtimeFlagsRef = useRef({
     isPlaying,
     playbackSpeed,
     inPlace,
     showSkeleton,
-    showWireframe,
+    shadingMode,
     showMesh,
     autoRotate,
   });
@@ -108,12 +172,12 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     playbackSpeed,
     inPlace,
     showSkeleton,
-    showWireframe,
+    shadingMode,
     showMesh,
     autoRotate,
   };
 
-  const defaultCamPosRef = useRef(new THREE.Vector3(3.2, 2.1, 3.8));
+  const defaultCamPosRef = useRef(new THREE.Vector3(3.1, 2.0, 3.7));
   const defaultTargetRef = useRef(new THREE.Vector3(0, 0.9, 0));
 
   useImperativeHandle(ref, () => ({
@@ -122,6 +186,34 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       cameraRef.current.position.copy(defaultCamPosRef.current);
       controlsRef.current.target.copy(defaultTargetRef.current);
       controlsRef.current.update();
+    },
+    snapCameraView: (dir: SnapViewDirection) => {
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (!cam || !ctrl) return;
+      const target = defaultTargetRef.current.clone();
+      const dist = defaultCamPosRef.current.distanceTo(target);
+      ctrl.target.copy(target);
+
+      switch (dir) {
+        case 'front':
+          cam.position.set(0, target.y + 0.2, dist);
+          break;
+        case 'side':
+          cam.position.set(dist, target.y + 0.2, 0);
+          break;
+        case 'back':
+          cam.position.set(0, target.y + 0.2, -dist);
+          break;
+        case 'top':
+          cam.position.set(0.01, target.y + dist * 1.08, 0.25);
+          break;
+        case 'quarter':
+        default:
+          cam.position.copy(defaultCamPosRef.current);
+          break;
+      }
+      ctrl.update();
     },
     seekToTime: (timeSec: number) => {
       const action = activeActionRef.current;
@@ -134,9 +226,8 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       action.time = clamped;
       mixer.update(0);
       action.paused = wasPaused || !runtimeFlagsRef.current.isPlaying;
-      if (runtimeFlagsRef.current.inPlace && rootBoneRef.current) {
-        rootBoneRef.current.position.x = rootBoneBaseXZRef.current.x;
-        rootBoneRef.current.position.z = rootBoneBaseXZRef.current.z;
+      if (runtimeFlagsRef.current.inPlace && canLockRootDriftRef.current && currentDisplaySceneRef.current && rootBoneRef.current) {
+        lockWorldHorizontalDrift(currentDisplaySceneRef.current, rootBoneRef.current, rootWorldStartXZRef.current);
       }
       onTimeUpdate(clamped, clip.duration);
     },
@@ -155,13 +246,47 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       action.paused = true;
       onTimeUpdate(nextTime, clip.duration);
     },
-    captureScreenshot: (filename: string) => {
+    capturePhoto: ({ filename, scale, transparent }) => {
       const renderer = rendererRef.current;
       const scene = sceneRef.current;
       const camera = cameraRef.current;
-      if (!renderer || !scene || !camera) return;
+      const container = containerRef.current;
+      if (!renderer || !scene || !camera || !container) return;
+
+      const prevBg = scene.background;
+      const prevGridVis = gridHelperRef.current ? gridHelperRef.current.visible : false;
+      const prevPedestalVis = pedestalGroupRef.current ? pedestalGroupRef.current.visible : false;
+      const prevShadowVis = shadowPlaneRef.current ? shadowPlaneRef.current.visible : false;
+      const prevPixelRatio = renderer.getPixelRatio();
+
+      const w = container.clientWidth || 1280;
+      const h = container.clientHeight || 720;
+
+      if (transparent) {
+        scene.background = null;
+        renderer.setClearColor(0x000000, 0);
+        if (gridHelperRef.current) gridHelperRef.current.visible = false;
+        if (pedestalGroupRef.current) pedestalGroupRef.current.visible = false;
+        if (shadowPlaneRef.current) shadowPlaneRef.current.visible = false;
+      }
+
+      // 超采样导出支持 1K / 2K / 4K 清晰度
+      renderer.setPixelRatio(Math.min(4, scale));
+      renderer.setSize(w, h, false);
       renderer.render(scene, camera);
+
       const dataUrl = renderer.domElement.toDataURL('image/png');
+
+      // 恢复原始渲染器参数
+      if (transparent) {
+        scene.background = prevBg;
+        if (gridHelperRef.current) gridHelperRef.current.visible = prevGridVis;
+        if (pedestalGroupRef.current) pedestalGroupRef.current.visible = prevPedestalVis;
+        if (shadowPlaneRef.current) shadowPlaneRef.current.visible = prevShadowVis;
+      }
+      renderer.setPixelRatio(prevPixelRatio);
+      renderer.setSize(w, h);
+
       const a = document.createElement('a');
       a.href = dataUrl;
       a.download = filename;
@@ -175,82 +300,82 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     }),
   }));
 
-  // 1. 初始化 WebGL 场景、PBR 环境光与渲染循环
+  // 1. 初始化全屏 WebGL 摄影棚舞台
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
+      alpha: true,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(container.clientWidth || 800, container.clientHeight || 600);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.25));
+    renderer.setSize(container.clientWidth || 1280, container.clientHeight || 800);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = lighting.exposure;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
     const scene = new THREE.Scene();
-    const theme = BACKDROP_COLORS[backdrop];
-    scene.background = new THREE.Color(theme.bg);
-    scene.fog = new THREE.FogExp2(theme.fog, 0.045);
     sceneRef.current = scene;
 
-    // Studio IBL 环境贴图
+    // Studio IBL 环境反射
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
     pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(
-      40,
-      (container.clientWidth || 800) / (container.clientHeight || 600),
+      focalLengthToFov(focalLengthMm),
+      (container.clientWidth || 1280) / (container.clientHeight || 800),
       0.05,
-      150
+      160
     );
     camera.position.copy(defaultCamPosRef.current);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.065;
-    controls.minDistance = 0.8;
-    controls.maxDistance = 24;
-    controls.maxPolarAngle = Math.PI * 0.52;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 0.85;
+    controls.maxDistance = 22;
+    controls.maxPolarAngle = Math.PI * 0.515;
     controls.target.copy(defaultTargetRef.current);
     controls.update();
     controlsRef.current = controls;
 
-    // 专业三点布光系统 (主光阴影 + 冷调补光 + 金色轮廓逆光)
-    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.75);
+    // 三点专业棚拍灯光实例
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.95);
     scene.add(hemiLight);
+    hemiLightRef.current = hemiLight;
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.85);
-    keyLight.position.set(4.5, 7.5, 5.0);
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.75);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 25;
-    const d = 4.5;
+    const d = 4.2;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.radius = 3.2;
     scene.add(keyLight);
+    keyLightRef.current = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.85);
-    rimLight.position.set(-5.0, 3.5, -4.5);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
     scene.add(rimLight);
+    rimLightRef.current = rimLight;
 
-    // 地面阴影接收圆盘 + 工作室坐标参考网格
-    const shadowGeo = new THREE.CircleGeometry(9, 64);
-    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.38 });
+    // 地面组件 1：柔和无影墙地面接触阴影层 (Shadow Catcher)
+    const shadowGeo = new THREE.CircleGeometry(10, 64);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: lighting.shadowOpacity });
     const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = 0.001;
@@ -258,11 +383,33 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     scene.add(shadowPlane);
     shadowPlaneRef.current = shadowPlane;
 
-    const grid = new THREE.GridHelper(18, 36, theme.grid1, theme.grid2);
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.55;
-    scene.add(grid);
-    gridHelperRef.current = grid;
+    // 地面组件 2：展厅级圆形承托圆台 (Pedestal)
+    const pedestalGroup = new THREE.Group();
+    const discGeo = new THREE.CylinderGeometry(1.85, 1.98, 0.06, 72);
+    const discMat = new THREE.MeshStandardMaterial({
+      color: 0xe9ecf2,
+      roughness: 0.25,
+      metalness: 0.12,
+    });
+    const discMesh = new THREE.Mesh(discGeo, discMat);
+    discMesh.position.y = -0.03;
+    discMesh.receiveShadow = true;
+    pedestalGroup.add(discMesh);
+
+    const ringGeo = new THREE.RingGeometry(1.86, 1.9, 72);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.002;
+    pedestalGroup.add(ringMesh);
+    pedestalGroup.visible = false;
+    scene.add(pedestalGroup);
+    pedestalGroupRef.current = pedestalGroup;
 
     const modelStage = new THREE.Group();
     scene.add(modelStage);
@@ -291,8 +438,12 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
 
       if (controlsRef.current) {
         controlsRef.current.autoRotate = flags.autoRotate;
-        controlsRef.current.autoRotateSpeed = 1.6;
+        controlsRef.current.autoRotateSpeed = 1.5;
         controlsRef.current.update();
+      }
+
+      if (cameraRef.current) {
+        cameraQuatRef.current.copy(cameraRef.current.quaternion);
       }
 
       const mixer = mixerRef.current;
@@ -301,11 +452,14 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         action.paused = !flags.isPlaying;
         mixer.timeScale = flags.playbackSpeed;
         if (flags.isPlaying) {
+          if (currentDisplaySceneRef.current) {
+            currentDisplaySceneRef.current.position.x = stageBaseXZRef.current.x;
+            currentDisplaySceneRef.current.position.z = stageBaseXZRef.current.z;
+          }
           mixer.update(dt);
         }
-        if (flags.inPlace && rootBoneRef.current) {
-          rootBoneRef.current.position.x = rootBoneBaseXZRef.current.x;
-          rootBoneRef.current.position.z = rootBoneBaseXZRef.current.z;
+        if (flags.inPlace && canLockRootDriftRef.current && currentDisplaySceneRef.current && rootBoneRef.current) {
+          lockWorldHorizontalDrift(currentDisplaySceneRef.current, rootBoneRef.current, rootWorldStartXZRef.current);
         }
         uiThrottle += dt;
         if (uiThrottle >= 0.04) {
@@ -324,32 +478,113 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       resizeObserver.disconnect();
       controls.dispose();
       envTex.dispose();
+      if (bgTextureRef.current) bgTextureRef.current.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. 响应背景主题与地面网格显隐切换
+  // 2. 响应无影墙背景色与地面模式 (只留阴影 / 柔和网格 / 镜面圆台)
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    const theme = BACKDROP_COLORS[backdrop];
-    scene.background = new THREE.Color(theme.bg);
-    scene.fog = new THREE.FogExp2(theme.fog, 0.045);
+
+    let centerHex = '#f5f6f9';
+    let edgeHex = '#dcdfe7';
+    let grid1 = 0x94a3b8;
+    let grid2 = 0xcbd5e1;
+    let pedestalHex = 0xe9ecf2;
+
+    if (backdropId === 'custom') {
+      centerHex = customBackdropHex;
+      const col = new THREE.Color(customBackdropHex);
+      const darker = col.clone().multiplyScalar(0.76);
+      edgeHex = `#${darker.getHexString()}`;
+      const lum = col.r * 0.299 + col.g * 0.587 + col.b * 0.114;
+      grid1 = lum > 0.5 ? 0x64748b : 0x475569;
+      grid2 = lum > 0.5 ? 0xcbd5e1 : 0x1e293b;
+      pedestalHex = col.clone().multiplyScalar(0.92).getHex();
+    } else {
+      const preset = STAGE_BACKDROPS.find((b) => b.id === backdropId) || STAGE_BACKDROPS[0];
+      centerHex = preset.centerHex;
+      edgeHex = preset.edgeHex;
+      grid1 = preset.gridPrimary;
+      grid2 = preset.gridSecondary;
+      pedestalHex = preset.pedestalHex;
+    }
+
+    if (bgTextureRef.current) bgTextureRef.current.dispose();
+    const nextTex = createCycloramaTexture(centerHex, edgeHex);
+    bgTextureRef.current = nextTex;
+    scene.background = nextTex;
 
     if (gridHelperRef.current) {
       scene.remove(gridHelperRef.current);
       gridHelperRef.current.geometry.dispose();
     }
-    const grid = new THREE.GridHelper(18, 36, theme.grid1, theme.grid2);
+    const grid = new THREE.GridHelper(18, 36, grid1, grid2);
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.55;
-    grid.visible = showGrid;
+    (grid.material as THREE.Material).opacity = 0.38;
+    grid.visible = groundMode === 'grid';
     scene.add(grid);
     gridHelperRef.current = grid;
-  }, [backdrop, showGrid]);
 
-  // 3. 异步加载指定动物 GLB 资产、自动构建骨架增强与相机自适应取景
+    if (pedestalGroupRef.current) {
+      pedestalGroupRef.current.visible = groundMode === 'pedestal';
+      const disc = pedestalGroupRef.current.children[0] as THREE.Mesh;
+      if (disc && disc.material) {
+        (disc.material as THREE.MeshStandardMaterial).color.setHex(pedestalHex);
+      }
+    }
+  }, [backdropId, customBackdropHex, groundMode]);
+
+  // 3. 响应实时棚拍灯光预设与角度/曝光参数调整
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const hemi = hemiLightRef.current;
+    const key = keyLightRef.current;
+    const rim = rimLightRef.current;
+    const shadowPlane = shadowPlaneRef.current;
+    if (!renderer || !hemi || !key || !rim || !shadowPlane) return;
+
+    renderer.toneMappingExposure = lighting.exposure;
+
+    hemi.color.set(lighting.fillSkyColor);
+    hemi.groundColor.set(lighting.fillGroundColor);
+    hemi.intensity = lighting.fillIntensity;
+
+    key.color.set(lighting.keyColor);
+    key.intensity = lighting.keyIntensity;
+
+    const radius = 8.5;
+    const azimRad = (lighting.keyAzimuth * Math.PI) / 180;
+    const elevRad = (lighting.keyElevation * Math.PI) / 180;
+    key.position.set(
+      radius * Math.cos(elevRad) * Math.sin(azimRad),
+      Math.max(1.2, radius * Math.sin(elevRad)),
+      radius * Math.cos(elevRad) * Math.cos(azimRad)
+    );
+
+    rim.color.set(lighting.rimColor);
+    rim.intensity = lighting.rimIntensity;
+    // 轮廓光自动置于主光斜对侧后方形成通透边缘高光
+    rim.position.set(
+      -key.position.x * 0.85,
+      Math.max(2.5, key.position.y * 0.65),
+      -key.position.z * 0.85
+    );
+
+    (shadowPlane.material as THREE.ShadowMaterial).opacity = lighting.shadowOpacity;
+  }, [lighting]);
+
+  // 4. 响应相机焦距滑条 (28mm - 85mm)
+  useEffect(() => {
+    if (!cameraRef.current) return;
+    cameraRef.current.fov = focalLengthToFov(focalLengthMm);
+    cameraRef.current.updateProjectionMatrix();
+  }, [focalLengthMm]);
+
+  // 5. 加载动物 GLB 模型与骨骼增强
   useEffect(() => {
     if (!modelUrl || !modelStageRef.current || !sceneRef.current) return;
     let cancelled = false;
@@ -362,7 +597,6 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       (gltf) => {
         if (cancelled || !modelStageRef.current || !sceneRef.current) return;
 
-        // 清理旧模型与旧 SkeletonHelper
         if (mixerRef.current && currentDisplaySceneRef.current) {
           mixerRef.current.stopAllAction();
           mixerRef.current.uncacheRoot(currentDisplaySceneRef.current);
@@ -377,22 +611,19 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         const rawScene = gltf.scene;
         const enhancedClips = enhanceAnimalRigAndClips(rawScene, gltf.animations || []);
 
-        // 保存一份 1:1 原始比例的纯净克隆，专门用于高精度二进制 FBX 导出
         pristineExportSceneRef.current = SkeletonUtils.clone(rawScene);
 
-        // 开启投射/接收阴影，统计面数、顶点数与骨骼清单
         let triangles = 0;
         let vertices = 0;
         let meshes = 0;
         const boneSet = new Set<THREE.Bone>();
-        let detectedRootBone: THREE.Bone | null = null;
-
+        const topLevelBones: THREE.Bone[] = [];
         rawScene.traverse((obj) => {
           if ((obj as THREE.Bone).isBone) {
             const b = obj as THREE.Bone;
             boneSet.add(b);
-            if (!detectedRootBone && !(b.parent && (b.parent as THREE.Bone).isBone)) {
-              detectedRootBone = b;
+            if (!(b.parent && (b.parent as THREE.Bone).isBone)) {
+              topLevelBones.push(b);
             }
           }
           if ((obj as THREE.Mesh).isMesh) {
@@ -401,6 +632,7 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             mesh.frustumCulled = false;
+            originalMaterialsMapRef.current.set(mesh, mesh.material);
 
             const geom = mesh.geometry;
             const pos = geom.getAttribute('position');
@@ -410,15 +642,10 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
           }
         });
 
-        rootBoneRef.current = detectedRootBone;
-        if (detectedRootBone) {
-          rootBoneBaseXZRef.current = {
-            x: (detectedRootBone as THREE.Bone).position.x,
-            z: (detectedRootBone as THREE.Bone).position.z,
-          };
-        }
+        // 仅对单一根骨骼体系允许水平位移补偿；多根 IK 骨骼体系（Body + 四肢 IKLeg）已是原生原地动画，绝不锁死单根骨骼以免破坏奔跑与扑击解算
+        rootBoneRef.current = topLevelBones.length === 1 ? topLevelBones[0] : null;
+        canLockRootDriftRef.current = false;
 
-        // 计算精确包围盒并将模型规整到标准 2.2 单位视觉尺寸，消除不同物种原始导出尺寸差异
         rawScene.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(rawScene);
         const size = new THREE.Vector3();
@@ -427,44 +654,46 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const targetSpan = 2.35;
+        const targetSpan = 1.88;
         const normScale = targetSpan / maxDim;
 
         const wrapper = new THREE.Group();
         wrapper.scale.setScalar(normScale);
-        const hoverOffset = isFloatingSpecies ? 0.65 : 0.0;
-        wrapper.position.set(
-          -center.x * normScale,
-          -box.min.y * normScale + hoverOffset,
-          -center.z * normScale
-        );
+        const hoverOffset = isFloatingSpecies ? 0.55 : 0.0;
+        const baseStageX = -center.x * normScale;
+        const baseStageZ = -center.z * normScale;
+        stageBaseXZRef.current = { x: baseStageX, z: baseStageZ };
+        wrapper.position.set(baseStageX, -box.min.y * normScale + hoverOffset, baseStageZ);
         wrapper.add(rawScene);
         modelStageRef.current.add(wrapper);
         currentDisplaySceneRef.current = wrapper;
 
         wrapper.updateMatrixWorld(true);
 
-        // 构建 X-Ray 透视发光骨骼辅助器 (SkeletonHelper)
         const skelHelper = new THREE.SkeletonHelper(wrapper);
         const skelMat = skelHelper.material as THREE.LineBasicMaterial;
         skelMat.depthTest = false;
         skelMat.depthWrite = false;
         skelMat.transparent = true;
         skelMat.opacity = 0.92;
-        skelMat.color.setHex(0xfbbf24);
+        skelMat.color.setHex(0xf59e0b);
         skelHelper.renderOrder = 999;
         skelHelper.visible = runtimeFlagsRef.current.showSkeleton;
         sceneRef.current.add(skelHelper);
         skeletonHelperRef.current = skelHelper;
 
-        // 同步初始 Wireframe 与 Mesh 显隐开关
-        applyMaterialOverrides(wrapper, runtimeFlagsRef.current.showWireframe, runtimeFlagsRef.current.showMesh);
+        applyShadingMode(
+          wrapper,
+          runtimeFlagsRef.current.shadingMode,
+          runtimeFlagsRef.current.showMesh,
+          originalMaterialsMapRef.current,
+          clayMaterialRef.current
+        );
 
-        // 自适应设置理想观察机位 (3/4 侧前斜向黄金展示角)
-        const visualHeight = Math.max(0.9, size.y * normScale);
-        const targetY = hoverOffset + visualHeight * 0.45;
+        const visualHeight = Math.max(0.75, size.y * normScale);
+        const targetY = hoverOffset + visualHeight * 0.42;
         defaultTargetRef.current.set(0, targetY, 0);
-        defaultCamPosRef.current.set(2.85, targetY + 1.05, 3.45);
+        defaultCamPosRef.current.set(3.35, targetY + 0.95, 4.25);
 
         if (cameraRef.current && controlsRef.current) {
           cameraRef.current.position.copy(defaultCamPosRef.current);
@@ -472,7 +701,6 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
           controlsRef.current.update();
         }
 
-        // 初始化 AnimationMixer
         const mixer = new THREE.AnimationMixer(rawScene);
         mixerRef.current = mixer;
         clipsRef.current = enhancedClips;
@@ -492,7 +720,7 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
       (err) => {
         if (cancelled) return;
         console.error('Failed to load GLB:', err);
-        onLoadStateChange(false, '模型文件加载失败，请检查文件路径或网络连接。');
+        onLoadStateChange(false, '模型资产加载失败，请重试。');
       }
     );
 
@@ -502,7 +730,7 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelUrl, isFloatingSpecies]);
 
-  // 4. 响应动作剪辑切换（使用 crossFadeTo 实现丝滑骨骼姿态过渡）与循环模式
+  // 6. 动作平滑过渡切换
   useEffect(() => {
     const mixer = mixerRef.current;
     const clips = clipsRef.current;
@@ -525,9 +753,39 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     const prevAction = activeActionRef.current;
     if (prevAction && prevAction !== nextAction) {
       nextAction.play();
-      prevAction.crossFadeTo(nextAction, 0.22, false);
+      prevAction.crossFadeTo(nextAction, 0.2, false);
     } else {
       nextAction.fadeIn(0.15).play();
+    }
+
+    // 检测当前剪辑是否为真正产生跨场位移的 Root-Motion 动画（首尾世界水平位移 > 0.45 单位）；原生原地动作（如扑击前冲回位）绝不干预骨骼曲线
+    canLockRootDriftRef.current = false;
+    if (currentDisplaySceneRef.current) {
+      currentDisplaySceneRef.current.position.x = stageBaseXZRef.current.x;
+      currentDisplaySceneRef.current.position.z = stageBaseXZRef.current.z;
+    }
+    if (rootBoneRef.current && currentDisplaySceneRef.current && targetClip.duration > 0.05) {
+      const rb = rootBoneRef.current;
+      const savedTime = nextAction.time;
+      mixer.update(0);
+      currentDisplaySceneRef.current.updateMatrixWorld(true);
+      const pStart = new THREE.Vector3();
+      rb.getWorldPosition(pStart);
+
+      nextAction.time = targetClip.duration * 0.98;
+      mixer.update(0);
+      currentDisplaySceneRef.current.updateMatrixWorld(true);
+      const pEnd = new THREE.Vector3();
+      rb.getWorldPosition(pEnd);
+
+      nextAction.time = savedTime;
+      mixer.update(0);
+
+      const netHorizDrift = Math.hypot(pEnd.x - pStart.x, pEnd.z - pStart.z);
+      if (netHorizDrift > 0.45) {
+        canLockRootDriftRef.current = true;
+        rootWorldStartXZRef.current = { x: pStart.x, z: pStart.z };
+      }
     }
 
     nextAction.paused = !isPlaying;
@@ -536,28 +794,60 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClipIndex, loopMode, modelUrl]);
 
-  // 5. 响应骨骼、线框与蒙皮显隐开关
+  // 7. 响应骨骼透视、白模/线框着色模式与蒙皮显隐
   useEffect(() => {
     if (skeletonHelperRef.current) {
       skeletonHelperRef.current.visible = showSkeleton;
     }
     if (currentDisplaySceneRef.current) {
-      applyMaterialOverrides(currentDisplaySceneRef.current, showWireframe, showMesh);
+      applyShadingMode(
+        currentDisplaySceneRef.current,
+        shadingMode,
+        showMesh,
+        originalMaterialsMapRef.current,
+        clayMaterialRef.current
+      );
     }
-  }, [showSkeleton, showWireframe, showMesh]);
+  }, [showSkeleton, shadingMode, showMesh]);
 
   return <div ref={containerRef} className="w-full h-full relative select-none cursor-grab active:cursor-grabbing" />;
 });
 
-function applyMaterialOverrides(root: THREE.Object3D, wireframe: boolean, showMesh: boolean) {
+function lockWorldHorizontalDrift(
+  wrapper: THREE.Group,
+  rootBone: THREE.Bone,
+  startXZ: { x: number; z: number }
+) {
+  wrapper.updateMatrixWorld(true);
+  const cur = new THREE.Vector3();
+  rootBone.getWorldPosition(cur);
+  wrapper.position.x -= cur.x - startXZ.x;
+  wrapper.position.z -= cur.z - startXZ.z;
+}
+
+function applyShadingMode(
+  root: THREE.Object3D,
+  mode: ShadingInspectMode,
+  showMesh: boolean,
+  origMap: WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>,
+  clayMat: THREE.MeshStandardMaterial
+) {
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.visible = showMesh;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (m && 'wireframe' in m) {
-          (m as THREE.MeshStandardMaterial).wireframe = wireframe;
+
+      const orig = origMap.get(mesh);
+      if (mode === 'clay') {
+        mesh.material = clayMat;
+        clayMat.wireframe = false;
+      } else if (orig) {
+        mesh.material = orig;
+        const mats = Array.isArray(orig) ? orig : [orig];
+        for (const m of mats) {
+          if (m && 'wireframe' in m) {
+            (m as THREE.MeshStandardMaterial).wireframe = mode === 'wireframe';
+          }
         }
       }
     }

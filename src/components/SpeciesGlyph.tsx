@@ -1,16 +1,23 @@
-import React from 'react';
 import type { SpeciesCategory } from '../data/animals';
 
 interface SpeciesGlyphProps {
   animalId: string;
   category: Exclude<SpeciesCategory, 'all'>;
   accent: string;
+  isDark?: boolean;
+  sizeClass?: string;
 }
 
 /**
- * 纯矢量高精度动物剪影徽标组件，彻底杜绝参考站外链缩略图裂图问题
+ * 纯矢量高精度动物剪影徽标，自适应浅色/深色毛玻璃卡片
  */
-export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({ animalId, category, accent }) => {
+export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({
+  animalId,
+  category,
+  accent,
+  isDark = false,
+  sizeClass = 'w-9 h-9',
+}) => {
   const renderPath = () => {
     if (animalId === 'stag' || animalId === 'deer') {
       return (
@@ -87,7 +94,6 @@ export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({ animalId, category, 
         />
       );
     }
-    // Marine
     return (
       <>
         <path
@@ -103,8 +109,17 @@ export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({ animalId, category, 
   };
 
   return (
-    <svg viewBox="0 0 48 48" className="w-10 h-10 shrink-0 drop-shadow-sm" fill="none">
-      <rect x="2" y="2" width="44" height="44" rx="11" fill="#161b26" stroke={`${accent}40`} strokeWidth="1.2" />
+    <svg viewBox="0 0 48 48" className={`${sizeClass} shrink-0`} fill="none">
+      <rect
+        x="2"
+        y="2"
+        width="44"
+        height="44"
+        rx="12"
+        fill={isDark ? '#181c26' : '#f4f6fa'}
+        stroke={isDark ? `${accent}45` : `${accent}55`}
+        strokeWidth="1.2"
+      />
       {renderPath()}
     </svg>
   );

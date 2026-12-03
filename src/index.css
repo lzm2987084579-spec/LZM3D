@@ -11,52 +11,116 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #0b0d12;
-    color: #f4f4f5;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
-/* 精细自定义滚动条，消除参考站的双滚动条与生硬白边 */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.02);
-}
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 9999px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.55);
+/* Apple HIG 级高饱和毛玻璃悬浮表面 */
+.nx-glass-light {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border: 1px solid rgba(18, 20, 28, 0.09);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.11), 0 1px 2px rgba(15, 23, 42, 0.05);
+  color: #1d1d1f;
 }
 
-/* Range 滑块定制样式 */
-input[type='range'].timeline-slider {
+.nx-glass-dark {
+  background: rgba(20, 23, 31, 0.88);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.46), 0 1px 2px rgba(0, 0, 0, 0.25);
+  color: #f5f5f7;
+}
+
+/* 优雅极细滚动条 */
+.nx-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.nx-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nx-scroll-light::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+  border-radius: 9999px;
+}
+.nx-scroll-light::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+.nx-scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+.nx-scroll-dark::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36);
+}
+
+/* Resonance 同款纤细圆润播放进度条 */
+input[type='range'].nx-slider-light,
+input[type='range'].nx-slider-dark {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
-input[type='range'].timeline-slider::-webkit-slider-runnable-track {
-  height: 6px;
+
+input[type='range'].nx-slider-light::-webkit-slider-runnable-track {
+  height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.15);
 }
-input[type='range'].timeline-slider::-webkit-slider-thumb {
+input[type='range'].nx-slider-light::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 9999px;
-  background: #f59e0b;
-  border: 2px solid #fef3c7;
-  margin-top: -4px;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+  background: #ffffff;
+  border: 2.5px solid #1d1d1f;
+  margin-top: -4.5px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
   transition: transform 0.12s ease;
 }
-input[type='range'].timeline-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
+input[type='range'].nx-slider-light::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+input[type='range'].nx-slider-dark::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+input[type='range'].nx-slider-dark::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #181a22;
+  border: 2.5px solid #f5f5f7;
+  margin-top: -4.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+input[type='range'].nx-slider-dark::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+@keyframes nxDrawerFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.nx-drawer-enter {
+  animation: nxDrawerFadeIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }

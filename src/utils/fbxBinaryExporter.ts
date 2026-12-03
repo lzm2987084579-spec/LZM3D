@@ -352,14 +352,11 @@ export function exportClipToFBXBinary(
     allHierarchyNodes.push(obj);
   });
 
-  // 找出根骨骼（用于 In-Place 水平位移锁定）
-  let primaryRootBone: THREE.Bone | null = null;
-  for (const obj of allHierarchyNodes) {
-    if ((obj as THREE.Bone).isBone && !(obj.parent && (obj.parent as THREE.Bone).isBone)) {
-      primaryRootBone = obj as THREE.Bone;
-      break;
-    }
-  }
+  // 找出所有顶层根骨骼：若存在多个并列 IK 根关节（如 Body + IKBackLeg + IKFrontLeg），已是原生原地动画，绝不单独篡改单根骨骼坐标
+  const topBones = allHierarchyNodes.filter(
+    (obj) => (obj as THREE.Bone).isBone && !(obj.parent && (obj.parent as THREE.Bone).isBone)
+  ) as THREE.Bone[];
+  const primaryRootBone: THREE.Bone | null = topBones.length === 1 ? topBones[0] : null;
 
   let modelCount = 0;
   let nodeAttrCount = 0;
@@ -809,12 +806,30 @@ export function exportClipToFBXBinary(
     const action = tempMixer.clipAction(clip);
     action.play();
 
-    // 记录第 0 帧根骨骼初始水平坐标用于 In-Place 锁定
+    // 检测是否为真正发生跨场水平位移的 Root-Motion 剪辑，并支持在任意骨骼轴向约定（Y-up 或 Blender Z-up）下精准扣除水平世界位移
     tempMixer.setTime(0);
-    const rootInitX = primaryRootBone ? primaryRootBone.position.x : 0;
-    const rootInitZ = primaryRootBone ? primaryRootBone.position.z : 0;
+    sourceRoot.updateMatrixWorld(true);
+    const rootStartWorld = new THREE.Vector3();
+    if (primaryRootBone) primaryRootBone.getWorldPosition(rootStartWorld);
+
+    let shouldStripWorldDrift = false;
+    if (inPlace && primaryRootBone && durationSec > 0.05) {
+      tempMixer.setTime(durationSec * 0.98);
+      sourceRoot.updateMatrixWorld(true);
+      const rootEndWorld = new THREE.Vector3();
+      primaryRootBone.getWorldPosition(rootEndWorld);
+      const bbox = new THREE.Box3().setFromObject(sourceRoot);
+      const span = bbox.getSize(new THREE.Vector3()).length() || 1;
+      const horizDist = Math.hypot(rootEndWorld.x - rootStartWorld.x, rootEndWorld.z - rootStartWorld.z);
+      if (horizDist > span * 0.25) {
+        shouldStripWorldDrift = true;
+      }
+    }
 
     const tempEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+    const curWorld = new THREE.Vector3();
+    const targetWorld = new THREE.Vector3();
+    const invParentMat = new THREE.Matrix4();
 
     for (let f = 0; f < totalFrames; f++) {
       // 重置基准姿态再驱动 mixer 评估，防止未覆盖通道残留
@@ -825,9 +840,12 @@ export function exportClipToFBXBinary(
       }
       tempMixer.setTime(sampleTimes[f]);
 
-      if (inPlace && primaryRootBone) {
-        primaryRootBone.position.x = rootInitX;
-        primaryRootBone.position.z = rootInitZ;
+      if (shouldStripWorldDrift && primaryRootBone && primaryRootBone.parent) {
+        sourceRoot.updateMatrixWorld(true);
+        primaryRootBone.getWorldPosition(curWorld);
+        targetWorld.set(rootStartWorld.x, curWorld.y, rootStartWorld.z);
+        invParentMat.copy(primaryRootBone.parent.matrixWorld).invert();
+        primaryRootBone.position.copy(targetWorld.applyMatrix4(invParentMat));
       }
 
       for (const obj of animatedObjects) {
