@@ -431,6 +431,14 @@ const TRANSLATION_RULES: Array<{
   en: string;
   group: ActionStateGroup;
 }> = [
+  { pattern: /hitreact_left/i, zh: '左侧受击硬直', en: 'Hit React (Left)', group: 'reaction' },
+  { pattern: /hitreact_right/i, zh: '右侧受击硬直', en: 'Hit React (Right)', group: 'reaction' },
+  { pattern: /hit_fall/i, zh: '受击失衡坠落', en: 'Hit Fall', group: 'reaction' },
+  { pattern: /death_sink/i, zh: '力竭翻滚沉没', en: 'Death Roll', group: 'reaction' },
+  { pattern: /death/i, zh: '倒地死亡', en: 'Death', group: 'reaction' },
+  { pattern: /hit/i, zh: '受击反馈', en: 'Hit Reaction', group: 'reaction' },
+
+  { pattern: /jump_toidle/i, zh: '原地起跳落地', en: 'Jump to Idle', group: 'locomotion' },
   { pattern: /^idle$/i, zh: '标准待机', en: 'Idle', group: 'idle' },
   { pattern: /^idle_2$/i, zh: '警觉环顾待机', en: 'Idle Alert', group: 'idle' },
   { pattern: /idle.*headlow/i, zh: '低头嗅探待机', en: 'Idle Head Low', group: 'idle' },
@@ -446,7 +454,6 @@ const TRANSLATION_RULES: Array<{
   { pattern: /fast_swim|swim_sprint/i, zh: '极速冲刺游动', en: 'Sprint Swim', group: 'locomotion' },
   { pattern: /fly_sprint|flying|fly/i, zh: '振翅高速飞行', en: 'Fast Flight', group: 'locomotion' },
   { pattern: /^run$|_run$/i, zh: '快速奔跑', en: 'Run', group: 'locomotion' },
-  { pattern: /jump_toidle/i, zh: '原地起跳落地', en: 'Jump to Idle', group: 'locomotion' },
   { pattern: /jump/i, zh: '蓄力跳跃', en: 'Jump', group: 'locomotion' },
 
   { pattern: /attack_headbutt/i, zh: '头槌/顶角冲撞', en: 'Headbutt Attack', group: 'combat' },
@@ -454,13 +461,6 @@ const TRANSLATION_RULES: Array<{
   { pattern: /dive_attack/i, zh: '俯冲掠袭啄击', en: 'Dive Strike', group: 'combat' },
   { pattern: /attack_lunge/i, zh: '突袭撕咬攻击', en: 'Lunge Bite', group: 'combat' },
   { pattern: /attack/i, zh: '近战撕咬/扑击', en: 'Primary Attack', group: 'combat' },
-
-  { pattern: /hitreact_left/i, zh: '左侧受击硬直', en: 'Hit React (Left)', group: 'reaction' },
-  { pattern: /hitreact_right/i, zh: '右侧受击硬直', en: 'Hit React (Right)', group: 'reaction' },
-  { pattern: /hit_fall/i, zh: '受击失衡坠落', en: 'Hit Fall', group: 'reaction' },
-  { pattern: /death_sink/i, zh: '力竭翻滚沉没', en: 'Death Roll', group: 'reaction' },
-  { pattern: /death/i, zh: '倒地死亡', en: 'Death', group: 'reaction' },
-  { pattern: /hit/i, zh: '受击反馈', en: 'Hit Reaction', group: 'reaction' },
 
   { pattern: /eating|eat|grazing/i, zh: '低头进食/觅食', en: 'Eating / Foraging', group: 'special' },
 ];

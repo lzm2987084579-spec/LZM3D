@@ -765,7 +765,7 @@ export function App() {
 
             {/* 悬浮核心状态机快捷切换胶囊条（一键体验待机/行走/奔跑/攻击/死亡过渡） */}
             {quickStateSlots.length > 0 && (
-              <div className="hidden sm:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-10 items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#0b0e15]/88 backdrop-blur-md border border-white/12 shadow-2xl">
+              <div className="hidden sm:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-10 items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#0b0e15]/88 backdrop-blur-md border border-white/12 shadow-2xl whitespace-nowrap max-w-[96%]">
                 {quickStateSlots.map((slot) => {
                   const active = activeClipIndex === slot.idx;
                   return (
@@ -775,7 +775,7 @@ export function App() {
                         setActiveClipIndex(slot.idx);
                         setIsPlaying(true);
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-amber-500 text-zinc-950 font-bold shadow-[0_0_14px_rgba(245,158,11,0.45)]'
                           : 'text-zinc-300 hover:bg-white/10'
