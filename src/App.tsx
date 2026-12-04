@@ -4,32 +4,30 @@ import {
   Search,
   Play,
   Pause,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
+  SkipBack,
+  SkipForward,
   Bone,
   Download,
   FolderArchive,
   Share2,
   Upload,
-  Repeat,
-  Sparkles,
-  Check,
   HelpCircle,
   X,
   Eye,
   EyeOff,
-  Maximize2,
   Sun,
   Moon,
-  SlidersHorizontal,
   Palette,
   Lightbulb,
-  Film,
-  Cat,
-  Focus,
+  Compass,
+  Camera,
   RotateCcw,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Check,
+  Layers,
 } from 'lucide-react';
 import {
   ANIMAL_CATALOG,
@@ -58,9 +56,9 @@ import { AxisGizmo, type SnapViewDirection } from './components/AxisGizmo';
 import { SpeciesGlyph } from './components/SpeciesGlyph';
 import { downloadSingleClipFBX, downloadFullPackZip } from './utils/exportService';
 
-type DockDrawerTab = 'models' | 'actions' | 'export' | 'stage' | 'lighting' | null;
+type LeftPanelMode = 'bestiary' | 'stage' | 'lighting';
 
-const SPEED_CYCLE = [1.0, 1.5, 2.0, 0.25, 0.5];
+const SPEED_OPTIONS = [0.5, 1.0, 1.5, 2.0];
 
 function formatTimecode(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00.0';
@@ -74,31 +72,27 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion());
 
-  // 支持拖入或上传本地 GLB
   const [customAnimals, setCustomAnimals] = useState<AnimalEntry[]>([]);
   const allAnimals = useMemo(() => [...customAnimals, ...ANIMAL_CATALOG], [customAnimals]);
 
+  // 默认展示全新东方神兽“九霄青龙”或 URL 指定灵兽
   const initialAnimalId = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const q = params.get('animal');
-    return q && ANIMAL_CATALOG.some((a) => a.id === q) ? q : ANIMAL_CATALOG[0].id;
+    return q && ANIMAL_CATALOG.some((a) => a.id === q) ? q : 'frostwolf';
   }, []);
 
   const [selectedAnimalId, setSelectedAnimalId] = useState<string>(initialAnimalId);
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesCategory>('all');
   const [animalSearch, setAnimalSearch] = useState<string>('');
-
-  const [actionGroupFilter, setActionGroupFilter] = useState<'all' | ActionStateGroup>('all');
   const [actionSearch, setActionSearch] = useState<string>('');
 
-  // Resonance Studio 风格悬浮抽屉与气泡菜单状态（默认收起抽屉，100% 展现全屏无影棚舞台）
-  const [activeDrawer, setActiveDrawer] = useState<DockDrawerTab>(null);
-  const [showDisplayPopover, setShowDisplayPopover] = useState<boolean>(false);
-  const [showSnapPopover, setShowSnapPopover] = useState<boolean>(false);
+  // LZM3D 3.0 原创左右悬浮双刃工作台开关（大屏默认优雅展开，亦可一键收起享 100% 纯净舞台）
+  const [leftBladeOpen, setLeftBladeOpen] = useState<boolean>(true);
+  const [leftMode, setLeftMode] = useState<LeftPanelMode>('bestiary');
+  const [rightBladeOpen, setRightBladeOpen] = useState<boolean>(true);
   const [hideAllUi, setHideAllUi] = useState<boolean>(false);
-  const [collapsePlaybar, setCollapsePlaybar] = useState<boolean>(false);
 
-  // 3D 模型与播放状态
   const [rawClips, setRawClips] = useState<THREE.AnimationClip[]>([]);
   const [activeClipIndex, setActiveClipIndex] = useState<number>(0);
   const [modelStats, setModelStats] = useState<ModelStats>({
@@ -113,22 +107,19 @@ export function App() {
 
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-  const [loopMode, setLoopMode] = useState<'loop' | 'once'>('loop');
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(1);
 
-  // 舞台画面与检视状态（默认采用 Resonance 标志性纯净浅白无影棚 + 棚拍柔光 + 只留地面阴影）
+  // 舞台画面与检视配置
   const [backdropId, setBackdropId] = useState<StageBackdropId>('pure_light');
   const [customBackdropHex, setCustomBackdropHex] = useState<string>('#e8ecf2');
   const [groundMode, setGroundMode] = useState<GroundMode>('shadow');
   const [shadingMode, setShadingMode] = useState<ShadingInspectMode>('standard');
   const [showSkeleton, setShowSkeleton] = useState<boolean>(false);
   const [showMesh, setShowMesh] = useState<boolean>(true);
-  const [inPlace, setInPlace] = useState<boolean>(true);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [focalLengthMm, setFocalLengthMm] = useState<number>(50);
 
-  // 灯光预设与实时微调状态
   const [activeLightingPresetId, setActiveLightingPresetId] = useState<string>(LIGHTING_PRESETS[0].id);
   const [lighting, setLighting] = useState<LightingConfig>(() => ({
     keyColor: LIGHTING_PRESETS[0].keyColor,
@@ -144,11 +135,9 @@ export function App() {
     shadowOpacity: LIGHTING_PRESETS[0].shadowOpacity,
   }));
 
-  // 摄影快门画质设置
   const [photoScale, setPhotoScale] = useState<1 | 2 | 4>(2);
   const [photoTransparent, setPhotoTransparent] = useState<boolean>(false);
 
-  // FBX 导出配置
   const [exportWithSkin, setExportWithSkin] = useState<boolean>(true);
   const [exportFps, setExportFps] = useState<30 | 60>(30);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
@@ -158,7 +147,6 @@ export function App() {
   const [showBoneModal, setShowBoneModal] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
 
-  // 自动根据当前无影棚背景亮度自适应毛玻璃浅色/深色主题
   const isDarkUi = useMemo(() => {
     if (backdropId === 'custom') {
       const c = new THREE.Color(customBackdropHex);
@@ -171,27 +159,24 @@ export function App() {
   const glassClass = isDarkUi ? 'nx-glass-dark' : 'nx-glass-light';
   const scrollClass = isDarkUi ? 'nx-scroll nx-scroll-dark' : 'nx-scroll nx-scroll-light';
   const sliderClass = isDarkUi ? 'nx-slider-dark' : 'nx-slider-light';
-  const inkActiveClass = isDarkUi
-    ? 'bg-[#f5f5f7] text-[#14161f] font-semibold shadow-sm'
-    : 'bg-[#1d1d1f] text-white font-semibold shadow-sm';
   const mutedTextClass = isDarkUi ? 'text-zinc-400' : 'text-slate-500';
-  const subtleBgClass = isDarkUi ? 'bg-white/7 hover:bg-white/12' : 'bg-slate-900/5 hover:bg-slate-900/9';
   const hairlineClass = isDarkUi ? 'border-white/10' : 'border-slate-900/8';
+
+  // 严格区分可交互按钮与纯展示文本！所有可点击按钮具备明确的实体边框、指针手型与悬停高光
+  const btnSecondaryClass = isDarkUi
+    ? 'bg-white/9 hover:bg-white/16 active:scale-[0.98] border border-white/14 text-zinc-100 cursor-pointer shadow-2xs'
+    : 'bg-white/95 hover:bg-slate-100 active:scale-[0.98] border border-slate-300/85 text-slate-800 cursor-pointer shadow-2xs';
+
+  const btnActiveClass = isDarkUi
+    ? 'bg-amber-400 text-zinc-950 font-bold border border-amber-300 shadow-[0_2px_12px_rgba(251,191,36,0.35)] cursor-pointer'
+    : 'bg-slate-900 text-white font-semibold border border-slate-900 shadow-[0_3px_12px_rgba(15,23,42,0.22)] cursor-pointer';
 
   const selectedAnimal = useMemo(
     () => allAnimals.find((a) => a.id === selectedAnimalId) || allAnimals[0],
     [allAnimals, selectedAnimalId]
   );
 
-  const isFloatingSpecies = useMemo(() => {
-    return (
-      selectedAnimal.category === 'marine' ||
-      selectedAnimal.id === 'flamingo' ||
-      selectedAnimal.id === 'parrot' ||
-      selectedAnimal.id === 'stork' ||
-      selectedAnimal.id === 'wasp'
-    );
-  }, [selectedAnimal]);
+  const isFloatingSpecies = !!selectedAnimal.isFloating;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -214,26 +199,20 @@ export function App() {
     return rawClips.map((clip, idx) => classifyAnimationClip(clip.name, idx, clip.duration, exportFps));
   }, [rawClips, exportFps]);
 
-  const quickStateSlots = useMemo(() => {
-    const findIdx = (matcher: (c: CategorizedClip) => boolean) => categorizedClips.findIndex(matcher);
-    const idleIdx = findIdx((c) => c.group === 'idle');
-    const walkIdx = findIdx((c) => c.group === 'locomotion' && /walk|glide|cruise/i.test(c.cleanEn));
-    const runIdx = findIdx(
-      (c) =>
-        c.group === 'locomotion' &&
-        /gallop|run|sprint|flight/i.test(c.cleanEn) &&
-        !/leap|jump/i.test(c.cleanEn)
-    );
-    const attackIdx = findIdx((c) => c.group === 'combat');
-    const deathIdx = findIdx((c) => c.group === 'reaction' && /death|fall|roll/i.test(c.cleanEn));
-
-    return [
-      { key: '1', short: '待机', idx: idleIdx },
-      { key: '2', short: '行走', idx: walkIdx },
-      { key: '3', short: '奔跑', idx: runIdx },
-      { key: '4', short: '攻击', idx: attackIdx },
-      { key: '5', short: '死亡', idx: deathIdx },
-    ].filter((s) => s.idx >= 0);
+  // 底部快捷状态矩阵：涵盖待机、行走、交叉跑、同侧跑、攻击1~3、瘫趴死亡！
+  const quickActionPills = useMemo(() => {
+    const findIdx = (re: RegExp) => categorizedClips.findIndex((c) => re.test(c.rawName));
+    const slots = [
+      { key: '1', label: '待机', idx: findIdx(/^Idle_Calm$/i) >= 0 ? findIdx(/^Idle_Calm$/i) : 0 },
+      { key: '2', label: '行走', idx: findIdx(/^Walk_Standard$/i) },
+      { key: '3', label: '交叉跑', idx: findIdx(/^Run_Cross$/i) },
+      { key: '4', label: '同侧跑', idx: findIdx(/^Run_Bound$/i) },
+      { key: '5', label: '攻击一', idx: findIdx(/^Attack_1/i) },
+      { key: '6', label: '攻击二', idx: findIdx(/^Attack_2/i) },
+      { key: '7', label: '攻击三', idx: findIdx(/^Attack_3/i) },
+      { key: '8', label: '瘫趴死亡', idx: findIdx(/^Death_1/i) },
+    ];
+    return slots.filter((s) => s.idx >= 0);
   }, [categorizedClips]);
 
   const filteredAnimals = useMemo(() => {
@@ -244,7 +223,6 @@ export function App() {
       return (
         item.nameZh.toLowerCase().includes(q) ||
         item.nameEn.toLowerCase().includes(q) ||
-        item.rigType.toLowerCase().includes(q) ||
         item.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
@@ -253,7 +231,6 @@ export function App() {
   const groupedClips = useMemo(() => {
     const q = actionSearch.trim().toLowerCase();
     const filtered = categorizedClips.filter((clip) => {
-      if (actionGroupFilter !== 'all' && clip.group !== actionGroupFilter) return false;
       if (!q) return true;
       return (
         clip.labelZh.toLowerCase().includes(q) ||
@@ -262,7 +239,7 @@ export function App() {
       );
     });
 
-    const order: ActionStateGroup[] = ['idle', 'locomotion', 'combat', 'reaction', 'special'];
+    const order: ActionStateGroup[] = ['idle', 'locomotion', 'combat', 'reaction'];
     return order
       .map((grp) => ({
         group: grp,
@@ -270,15 +247,13 @@ export function App() {
         items: filtered.filter((c) => c.group === grp),
       }))
       .filter((sec) => sec.items.length > 0);
-  }, [categorizedClips, actionGroupFilter, actionSearch]);
+  }, [categorizedClips, actionSearch]);
 
   const handleModelLoaded = useCallback((clips: THREE.AnimationClip[], stats: ModelStats) => {
     setRawClips(clips);
     setModelStats(stats);
-    const classified = clips.map((c, idx) => classifyAnimationClip(c.name, idx, c.duration));
-    const defaultIdle = classified.findIndex((c) => /^Idle$/i.test(c.cleanEn));
-    const anyIdle = classified.findIndex((c) => c.group === 'idle');
-    setActiveClipIndex(defaultIdle >= 0 ? defaultIdle : anyIdle >= 0 ? anyIdle : 0);
+    const calmIdx = clips.findIndex((c) => /^Idle_Calm$/i.test(c.name));
+    setActiveClipIndex(calmIdx >= 0 ? calmIdx : 0);
     setIsPlaying(true);
   }, []);
 
@@ -329,20 +304,16 @@ export function App() {
         animalNameEn: selectedAnimal.nameEn,
         animalNameZh: selectedAnimal.nameZh,
         includeMesh: exportWithSkin,
-        inPlace,
+        inPlace: true,
         fps: exportFps,
       });
-      showToast(`已导出二进制 FBX：${res.filename} (${res.sizeKB} KB)`);
+      showToast(`已导出洁净 FBX（兼容 Blender 5.2）：${res.filename} (${res.sizeKB} KB)`);
     },
-    [activeClipIndex, categorizedClips, selectedAnimal, exportWithSkin, inPlace, exportFps, showToast]
+    [activeClipIndex, categorizedClips, selectedAnimal, exportWithSkin, exportFps, showToast]
   );
 
   const handleDownloadFullPack = useCallback(async () => {
     if (zipProgress) return;
-    if (selectedAnimal.staticFbxPackUrl) {
-      window.open(selectedAnimal.staticFbxPackUrl, '_blank', 'noopener');
-      return;
-    }
     const vp = viewportRef.current;
     if (!vp) return;
     const { exportRoot, clips } = vp.getExportableData();
@@ -359,19 +330,19 @@ export function App() {
           animalNameEn: selectedAnimal.nameEn,
           animalNameZh: selectedAnimal.nameZh,
           includeMesh: exportWithSkin,
-          inPlace,
+          inPlace: true,
           fps: exportFps,
         },
         (done, total) => setZipProgress({ current: done, total })
       );
-      showToast(`已生成全套 ${res.count} 个 FBX 资产包：${res.filename}`);
+      showToast(`已打包全套 ${res.count} 个循环 FBX 动作包：${res.filename}`);
     } catch (e) {
       console.error(e);
       showToast('压缩打包失败，请重试。');
     } finally {
       setZipProgress(null);
     }
-  }, [zipProgress, selectedAnimal, categorizedClips, exportWithSkin, inPlace, exportFps, showToast]);
+  }, [zipProgress, selectedAnimal, categorizedClips, exportWithSkin, exportFps, showToast]);
 
   const handleImportLocalGlb = useCallback(
     (file: File) => {
@@ -383,17 +354,17 @@ export function App() {
         nameZh: baseName,
         nameEn: baseName,
         category: 'predator',
-        rigType: 'Custom GLB Asset',
+        rigType: 'Custom Imported GLB',
         file: objectUrl,
         accent: '#f59e0b',
-        badge: '导入',
+        badge: '外部导入',
         tags: ['custom', baseName],
-        description: '本地导入的 3D 模型资产，支持实时检视并导出二进制 FBX 骨骼动画。',
+        description: '本地导入的自定义 3D 模型资产，支持实时检视并导出二进制 FBX 骨骼动画。',
       };
       setCustomAnimals((prev) => [newEntry, ...prev]);
       setSpeciesFilter('all');
       setSelectedAnimalId(customId);
-      showToast(`已载入 "${file.name}"，可预览或一键导出 FBX！`);
+      showToast(`已载入 "${file.name}"！`);
     },
     [showToast]
   );
@@ -402,25 +373,16 @@ export function App() {
     const activeMeta = categorizedClips[activeClipIndex];
     const tag = photoTransparent ? 'Transparent' : `${photoScale}K`;
     const filename = `LZM3D_${selectedAnimal.nameEn.replace(/\s+/g, '_')}_${
-      activeMeta?.cleanEn.replace(/\s+/g, '_') || 'Pose'
+      activeMeta?.cleanEn.replace(/\s+/g, '_') || 'Shot'
     }_${tag}.png`;
     viewportRef.current?.capturePhoto({
       filename,
       scale: photoScale,
       transparent: photoTransparent,
     });
-    showToast(`已拍摄保存 ${photoScale}K ${photoTransparent ? '透明通道 ' : ''}高清快照！`);
+    showToast(`已保存 ${photoScale}K ${photoTransparent ? '透明底 ' : ''}渲染快照！`);
   }, [categorizedClips, activeClipIndex, photoTransparent, photoScale, selectedAnimal.nameEn, showToast]);
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.();
-    } else {
-      document.exitFullscreen?.();
-    }
-  };
-
-  // 全局快捷键支持 (Space 播放暂停 / H 隐藏界面 / T 收起播放条 / S 骨骼 / R 重置视角 / [ ] 切动作 / 1~5 切状态机)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -431,25 +393,18 @@ export function App() {
         setIsPlaying((p) => !p);
       } else if (e.key === 'h' || e.key === 'H') {
         setHideAllUi((v) => !v);
-      } else if (e.key === 't' || e.key === 'T') {
-        setCollapsePlaybar((v) => !v);
       } else if (e.key === 's' || e.key === 'S') {
         setShowSkeleton((v) => !v);
       } else if (e.key === 'w' || e.key === 'W') {
         setShadingMode((m) => (m === 'wireframe' ? 'standard' : 'wireframe'));
       } else if (e.key === 'r' || e.key === 'R') {
         viewportRef.current?.resetCamera();
-      } else if (e.key === '[') {
-        setActiveClipIndex((idx) => (rawClips.length > 0 ? (idx - 1 + rawClips.length) % rawClips.length : 0));
-      } else if (e.key === ']') {
-        setActiveClipIndex((idx) => (rawClips.length > 0 ? (idx + 1) % rawClips.length : 0));
       } else if (e.key === 'Escape') {
         setHideAllUi(false);
-        setActiveDrawer(null);
-        setShowDisplayPopover(false);
-        setShowSnapPopover(false);
+        setShowBoneModal(false);
+        setShowGuideModal(false);
       } else {
-        const slot = quickStateSlots.find((s) => s.key === e.key);
+        const slot = quickActionPills.find((s) => s.key === e.key);
         if (slot) {
           setActiveClipIndex(slot.idx);
           setIsPlaying(true);
@@ -458,13 +413,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickStateSlots, rawClips.length]);
-
-  const toggleDrawer = (tab: Exclude<DockDrawerTab, null>) => {
-    setShowDisplayPopover(false);
-    setShowSnapPopover(false);
-    setActiveDrawer((prev) => (prev === tab ? null : tab));
-  };
+  }, [quickActionPills]);
 
   const activeClipMeta = categorizedClips[activeClipIndex];
   const currentFrame = Math.max(0, Math.round(currentTime * exportFps));
@@ -482,14 +431,8 @@ export function App() {
         }
       }}
     >
-      {/* ================= 底层：100% 全屏无边 3D 摄影棚画布 ================= */}
-      <div
-        className="absolute inset-0 z-0"
-        onPointerDown={() => {
-          if (showDisplayPopover) setShowDisplayPopover(false);
-          if (showSnapPopover) setShowSnapPopover(false);
-        }}
-      >
+      {/* 底层 100% 全屏无影棚 3D 视口（强制所有动作默认无缝循环 Loop） */}
+      <div className="absolute inset-0 z-0">
         <AnimalViewport
           ref={viewportRef}
           modelUrl={selectedAnimal.file}
@@ -497,12 +440,12 @@ export function App() {
           activeClipIndex={activeClipIndex}
           isPlaying={isPlaying}
           playbackSpeed={playbackSpeed}
-          loopMode={loopMode}
+          loopMode="loop"
           showSkeleton={showSkeleton}
           shadingMode={shadingMode}
           showMesh={showMesh}
           groundMode={groundMode}
-          inPlace={inPlace}
+          inPlace={false}
           autoRotate={autoRotate}
           focalLengthMm={focalLengthMm}
           backdropId={backdropId}
@@ -515,370 +458,218 @@ export function App() {
         />
       </div>
 
-      {/* 优雅加载胶囊 */}
       {isLoading && (
         <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center">
-          <div className={`${glassClass} px-5 py-3 rounded-full flex items-center gap-3`}>
+          <div className={`${glassClass} px-5 py-2.5 rounded-2xl flex items-center gap-3`}>
             <div className="w-4 h-4 rounded-full border-2 border-amber-500/30 border-t-amber-500 animate-spin" />
-            <span className="text-xs font-semibold tracking-wide">
-              正在准备 {selectedAnimal.nameZh} ({selectedAnimal.nameEn})…
-            </span>
+            <span className="text-xs font-semibold">正在载入灵兽 {selectedAnimal.nameZh}…</span>
           </div>
         </div>
       )}
 
       {loadError && (
         <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center p-4">
-          <div className={`${glassClass} px-5 py-3 rounded-2xl text-xs text-rose-500 font-medium`}>
+          <div className={`${glassClass} px-5 py-3 rounded-2xl text-xs text-rose-500 font-semibold`}>
             {loadError}
           </div>
         </div>
       )}
 
-      {/* 隐藏全部 UI 时的右上角极简唤醒胶囊 */}
       {hideAllUi && (
         <button
           onClick={() => setHideAllUi(false)}
-          className={`fixed top-4 right-4 z-40 ${glassClass} px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer opacity-65 hover:opacity-100 transition`}
+          className={`fixed top-4 right-4 z-40 ${glassClass} px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer`}
         >
           <Eye className="w-3.5 h-3.5" />
-          <span>显示界面 (H)</span>
+          <span>唤醒工坊界面 (H)</span>
         </button>
       )}
 
-      {/* ================= 悬浮毛玻璃 UI 层 ================= */}
+      {/* ================= LZM3D 3.0 原创“星轨灵枢”悬浮工坊层 ================= */}
       {!hideAllUi && (
         <>
-          {/* 1. 左上角悬浮胶囊（品牌 · 当前动物切换 · 3D 标签 · 一键导 FBX · 导入 GLB） */}
-          <div className={`fixed top-3.5 left-3.5 z-30 ${glassClass} rounded-full p-1.5 flex items-center gap-1`}>
-            <div className="flex items-center gap-1.5 pl-2.5 pr-2 py-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span className="text-xs font-extrabold tracking-tight">LZM3D</span>
+          {/* 1. 顶部原创“星轨境界主岛 (Horizon Command Bar)” */}
+          <header
+            className={`fixed top-3 left-3 right-3 z-30 ${glassClass} rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2`}
+          >
+            {/* 左翼：LZM3D 六边形琥珀龙鳞印记 + 左刃折叠钮 */}
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setLeftBladeOpen((v) => !v)}
+                className={`p-1.5 rounded-xl transition ${btnSecondaryClass}`}
+                title={leftBladeOpen ? '收起左侧灵兽图鉴面板' : '展开左侧灵兽图鉴面板'}
+              >
+                {leftBladeOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+              </button>
+
+              <div className="flex items-center gap-2 pr-1">
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white font-black text-xs shadow-sm">
+                  L
+                </div>
+                <div className="leading-tight">
+                  <div className="text-xs font-black tracking-wide">LZM3D · 万物灵枢</div>
+                  <div className={`text-[10px] ${mutedTextClass} hidden sm:block`}>
+                    Rigify 洁净骨骼 · 双跑姿 · FBX 7.4
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className={`h-4 w-px ${isDarkUi ? 'bg-white/12' : 'bg-slate-900/10'}`} />
+            {/* 中枢：六大灵兽界一触切换星轨栏 */}
+            <nav className="hidden xl:flex items-center gap-1">
+              {SPECIES_CATEGORIES.map((cat) => {
+                const active = speciesFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => {
+                      setSpeciesFilter(cat.id);
+                      setLeftBladeOpen(true);
+                      setLeftMode('bestiary');
+                      if (cat.id !== 'all') {
+                        const firstInCat = allAnimals.find((a) => a.category === cat.id);
+                        if (firstInCat) setSelectedAnimalId(firstInCat.id);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs transition ${
+                      active ? btnActiveClass : btnSecondaryClass
+                    }`}
+                  >
+                    {cat.labelZh}
+                  </button>
+                );
+              })}
+            </nav>
 
-            <button
-              onClick={() => toggleDrawer('models')}
-              className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${subtleBgClass}`}
-              title="切换动物角色"
-            >
-              <SpeciesGlyph
-                animalId={selectedAnimal.id}
-                category={selectedAnimal.category}
-                accent={selectedAnimal.accent}
-                isDark={isDarkUi}
-                sizeClass="w-6 h-6"
-              />
-              <span className="max-w-[110px] truncate">{selectedAnimal.nameZh}</span>
-              <ChevronDown className={`w-3.5 h-3.5 ${mutedTextClass}`} />
-            </button>
+            {/* 右翼：严格区分【纯只读遥测参数（无底框、纯虚线分隔文字）】与【可点击功能按钮】！ */}
+            <div className="flex items-center gap-2">
+              {/* 只读遥测状态区：绝不使用按钮底色，直观标明仅供浏览参数 */}
+              <div
+                className={`hidden md:flex items-center gap-2.5 px-2.5 py-1 border-r border-dashed ${hairlineClass} text-[11px] font-mono ${mutedTextClass} cursor-default select-none`}
+                title="当前角色网格与骨骼统计参数（只读信息）"
+              >
+                <span>{modelStats.bones} 净骨</span>
+                <span>·</span>
+                <span>{modelStats.triangles.toLocaleString()} 三角面</span>
+              </div>
 
-            <span
-              className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ${subtleBgClass}`}
-            >
-              3D · {modelStats.bones}骨
-            </span>
+              {/* 以下全部为明确带边框、悬停态与手型光标的可点击交互按钮 */}
+              <button
+                onClick={() => setShowSkeleton((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition ${
+                  showSkeleton ? btnActiveClass : btnSecondaryClass
+                }`}
+                title="显示/隐藏 Rigify 洁净骨骼透视 (快捷键 S)"
+              >
+                <Bone className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">骨骼透视</span>
+              </button>
 
-            <button
-              onClick={() => handleDownloadSingleFBX()}
-              disabled={isLoading || rawClips.length === 0}
-              className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs transition cursor-pointer disabled:opacity-50 ${inkActiveClass}`}
-              title="立即将当前播放动作导出为二进制 .fbx 文件"
-            >
-              <Download className="w-3 h-3 stroke-[2.2]" />
-              <span>下载 FBX</span>
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".glb,.gltf"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleImportLocalGlb(f);
-                e.target.value = '';
-              }}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className={`hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition cursor-pointer ${subtleBgClass}`}
-              title="导入本地 .glb 模型预览并转换 FBX"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>导入</span>
-            </button>
-          </div>
-
-          {/* 2. 右上角悬浮胶囊（显示检视菜单 · 浅/深棚切换 · 全屏 · 隐藏界面 H · 分享与指南） */}
-          <div className="fixed top-3.5 right-3.5 z-30 flex flex-col items-end gap-2">
-            <div className={`${glassClass} rounded-full p-1.5 flex items-center gap-1`}>
               <button
                 onClick={() => {
-                  setShowDisplayPopover((v) => !v);
-                  setShowSnapPopover(false);
+                  const next = !showMesh;
+                  setShowMesh(next);
+                  if (!next) setShowSkeleton(true);
                 }}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
-                  showDisplayPopover || showSkeleton || shadingMode !== 'standard'
-                    ? inkActiveClass
-                    : subtleBgClass
+                className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-xs items-center gap-1 transition ${
+                  !showMesh ? btnActiveClass : btnSecondaryClass
                 }`}
-                title="显示与骨骼检视开关"
+                title="隐藏模型蒙皮，单独检视纯净骨架运动"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">显示</span>
+                <span>{showMesh ? '纯骨架态' : '恢复蒙皮'}</span>
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".glb,.gltf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleImportLocalGlb(f);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className={`hidden sm:flex px-2.5 py-1.5 rounded-xl text-xs items-center gap-1 transition ${btnSecondaryClass}`}
+                title="导入本地 .glb 模型并转换导出为洁净 .fbx"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>导入</span>
               </button>
 
               <button
                 onClick={() =>
                   setBackdropId((prev) => (prev === 'obsidian_dark' ? 'pure_light' : 'obsidian_dark'))
                 }
-                className={`p-1.5 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                title={isDarkUi ? '切换为纯净浅白无影棚' : '切换为深邃暗房无影棚'}
+                className={`p-1.5 rounded-xl transition ${btnSecondaryClass}`}
+                title="一键切换浅色/深色无影棚"
               >
                 {isDarkUi ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
 
               <button
-                onClick={toggleFullscreen}
-                className={`hidden sm:flex p-1.5 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                title="全屏预览"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
-
-              <button
                 onClick={() => setHideAllUi(true)}
-                className={`p-1.5 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                title="隐藏界面 (快捷键 H)"
+                className={`p-1.5 rounded-xl transition ${btnSecondaryClass}`}
+                title="纯净全屏观赏 (快捷键 H)"
               >
                 <EyeOff className="w-3.5 h-3.5" />
               </button>
 
               <button
-                onClick={() => {
-                  navigator.clipboard?.writeText(window.location.href);
-                  setCopiedLink(true);
-                  showToast('已复制当前动物专属链接！');
-                  setTimeout(() => setCopiedLink(false), 2000);
-                }}
-                className={`p-1.5 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                title="复制当前动物分享链接"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5" />}
-              </button>
-
-              <button
                 onClick={() => setShowGuideModal(true)}
-                className={`p-1.5 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                title="游戏引擎导入说明与快捷键"
+                className={`p-1.5 rounded-xl transition ${btnSecondaryClass}`}
+                title="查看 Blender / Unity / UE5 导入指南"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
               </button>
+
+              <button
+                onClick={() => setRightBladeOpen((v) => !v)}
+                className={`p-1.5 rounded-xl transition ${btnSecondaryClass}`}
+                title={rightBladeOpen ? '收起右侧动作与 FBX 面板' : '展开右侧动作与 FBX 面板'}
+              >
+                {rightBladeOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+              </button>
             </div>
+          </header>
 
-            {/* 右上角展开的“显示与检视细节”毛玻璃浮层 */}
-            {showDisplayPopover && (
-              <div className={`${glassClass} nx-drawer-enter rounded-2xl p-3.5 w-64 space-y-3`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold">渲染与骨骼检视</span>
-                  <span className={`text-[11px] ${mutedTextClass}`}>
-                    {modelStats.triangles.toLocaleString()} 面
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5 text-xs">
-                  <button
-                    onClick={() => setShowSkeleton((v) => !v)}
-                    className={`py-1.5 px-2.5 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                      showSkeleton ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    <Bone className="w-3.5 h-3.5" />
-                    <span>骨骼 (S)</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      const next = !showMesh;
-                      setShowMesh(next);
-                      if (!next) setShowSkeleton(true);
-                    }}
-                    className={`py-1.5 px-2.5 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                      !showMesh ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    <span>{showMesh ? '显示蒙皮' : '纯骨骼态'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => setShadingMode((m) => (m === 'clay' ? 'standard' : 'clay'))}
-                    className={`py-1.5 px-2.5 rounded-xl transition cursor-pointer ${
-                      shadingMode === 'clay' ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    雕塑白模
-                  </button>
-
-                  <button
-                    onClick={() => setShadingMode((m) => (m === 'wireframe' ? 'standard' : 'wireframe'))}
-                    className={`py-1.5 px-2.5 rounded-xl transition cursor-pointer ${
-                      shadingMode === 'wireframe' ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    拓扑线框
-                  </button>
-
-                  <button
-                    onClick={() => setInPlace((v) => !v)}
-                    className={`py-1.5 px-2.5 rounded-xl transition cursor-pointer ${
-                      inPlace ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    原地锁定
-                  </button>
-
-                  <button
-                    onClick={() => setAutoRotate((v) => !v)}
-                    className={`py-1.5 px-2.5 rounded-xl transition cursor-pointer ${
-                      autoRotate ? inkActiveClass : subtleBgClass
-                    }`}
-                  >
-                    自动环绕
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => {
-                    setShowDisplayPopover(false);
-                    setShowBoneModal(true);
-                  }}
-                  className={`w-full py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${subtleBgClass}`}
-                >
-                  查看完整骨骼关节树 ({modelStats.bones} Bones)
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 3. 右侧边缘垂直摄影胶囊（快捷机位 · 金色双环拍照快门 · 1K/2K/4K 画质切换） */}
-          <div className="fixed right-3.5 top-1/2 -translate-y-1/2 z-30 hidden sm:flex flex-col items-center gap-2.5">
-            <div className="relative flex items-center">
-              {showSnapPopover && (
-                <div
-                  className={`${glassClass} nx-drawer-enter absolute right-13 top-0 rounded-2xl p-2.5 w-44 space-y-2`}
-                >
-                  <div className={`text-[11px] font-semibold px-1 ${mutedTextClass}`}>快捷棚拍机位</div>
-                  <div className="grid grid-cols-2 gap-1 text-xs">
-                    {(
-                      [
-                        { id: 'quarter', label: '3/4 黄金角' },
-                        { id: 'front', label: '正面平视' },
-                        { id: 'side', label: '标准侧面' },
-                        { id: 'back', label: '背面视角' },
-                        { id: 'top', label: '顶部俯视' },
-                      ] as Array<{ id: SnapViewDirection; label: string }>
-                    ).map((v) => (
-                      <button
-                        key={v.id}
-                        onClick={() => viewportRef.current?.snapCameraView(v.id)}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-medium transition cursor-pointer ${subtleBgClass}`}
-                      >
-                        {v.label}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="flex items-center justify-between px-1 pt-1 border-t border-current/10 text-xs cursor-pointer">
-                    <span>透明底抠图 PNG</span>
-                    <input
-                      type="checkbox"
-                      checked={photoTransparent}
-                      onChange={(e) => setPhotoTransparent(e.target.checked)}
-                      className="accent-amber-500 rounded cursor-pointer"
-                    />
-                  </label>
-                </div>
-              )}
-
-              <div className={`${glassClass} rounded-full p-1.5 flex flex-col items-center gap-1.5`}>
-                <button
-                  onClick={() => {
-                    setShowSnapPopover((v) => !v);
-                    setShowDisplayPopover(false);
-                  }}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                    showSnapPopover ? inkActiveClass : subtleBgClass
-                  }`}
-                  title="快捷机位与透明底拍照设置"
-                >
-                  <Focus className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => viewportRef.current?.resetCamera()}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${subtleBgClass}`}
-                  title="重置默认镜头 (R)"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* 标志性金色双环相机快门 */}
-            <button
-              onClick={handleShutterCapture}
-              title={`拍摄 ${photoScale}K 高清剧照`}
-              className="w-11 h-11 rounded-full bg-gradient-to-b from-[#ebb343] to-[#d89620] p-1 shadow-[0_8px_22px_rgba(217,150,32,0.42)] hover:scale-105 active:scale-95 transition cursor-pointer flex items-center justify-center"
-            >
-              <span className="w-full h-full rounded-full border-2 border-white/90 bg-[#e4a632] block" />
-            </button>
-
-            <button
-              onClick={() => setPhotoScale((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
-              title="点击切换拍照超采样分辨率 (1K / 2K / 4K)"
-              className={`${glassClass} px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-tight cursor-pointer hover:scale-105 transition`}
-            >
-              {photoTransparent ? `${photoScale}K·透` : `${photoScale}K`}
-            </button>
-          </div>
-
-          {/* 4. 右下角交互式 3D XYZ 方向球 */}
-          <div className="fixed right-3.5 bottom-3.5 z-30 hidden sm:block">
-            <AxisGizmo
-              cameraQuatRef={cameraQuatRef}
-              isDarkUi={isDarkUi}
-              onSnapView={(dir) => viewportRef.current?.snapCameraView(dir)}
-            />
-          </div>
-
-          {/* 5. 左锚定悬浮毛玻璃功能抽屉（点击底部任一标签滑出，再次点击关闭） */}
-          {activeDrawer && (
+          {/* 2. 左侧可折叠“灵兽图鉴 & 光影舞台浮刃 (Bestiary & Optics Blade)” */}
+          {leftBladeOpen && (
             <aside
-              className={`fixed left-3.5 right-3.5 sm:right-auto sm:w-[372px] top-18 bottom-30 z-30 ${glassClass} nx-drawer-enter rounded-3xl flex flex-col overflow-hidden`}
+              className={`fixed left-3 top-[66px] bottom-[104px] w-[286px] z-20 ${glassClass} nx-drawer-enter rounded-2xl flex flex-col overflow-hidden`}
             >
-              {/* 抽屉公共顶栏 */}
-              <div className={`px-4 py-3 border-b ${hairlineClass} flex items-center justify-between shrink-0`}>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold">
-                    {activeDrawer === 'models' && `动物模型库 (${allAnimals.length})`}
-                    {activeDrawer === 'actions' && `${selectedAnimal.nameZh} · 动作集 (${rawClips.length})`}
-                    {activeDrawer === 'export' && '二进制 FBX 骨骼动画导出'}
-                    {activeDrawer === 'stage' && '画面 · 无影棚与镜头设置'}
-                    {activeDrawer === 'lighting' && '灯光 · 专业棚拍布光预设'}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setActiveDrawer(null)}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${subtleBgClass}`}
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              {/* 左侧三页签切换：灵兽图鉴 / 舞台环境 / 棚拍灯光 */}
+              <div className={`p-2 border-b ${hairlineClass} grid grid-cols-3 gap-1 shrink-0`}>
+                {(
+                  [
+                    { id: 'bestiary', label: `图鉴 (${allAnimals.length})`, icon: Layers },
+                    { id: 'stage', label: '舞台', icon: Palette },
+                    { id: 'lighting', label: '布光', icon: Lightbulb },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = leftMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setLeftMode(tab.id)}
+                      className={`py-1.5 px-2 rounded-xl text-xs flex items-center justify-center gap-1 transition ${
+                        active ? btnActiveClass : btnSecondaryClass
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* ---------- 抽屉 A：动物物种选择 ---------- */}
-              {activeDrawer === 'models' && (
+              {/* 页签 A：六界原创灵兽图鉴 */}
+              {leftMode === 'bestiary' && (
                 <>
-                  <div className={`p-3 border-b ${hairlineClass} space-y-2.5 shrink-0`}>
+                  <div className={`p-2.5 border-b ${hairlineClass} space-y-2 shrink-0`}>
                     <div className="relative">
                       <Search
                         className={`w-3.5 h-3.5 ${mutedTextClass} absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none`}
@@ -887,54 +678,51 @@ export function App() {
                         type="text"
                         value={animalSearch}
                         onChange={(e) => setAnimalSearch(e.target.value)}
-                        placeholder="搜索动物：狼 / 雄鹿 / 战马 / 霸王龙 / 鲨鱼…"
-                        className={`w-full rounded-full pl-8.5 pr-8 py-1.5 text-xs outline-none border ${hairlineClass} ${subtleBgClass}`}
+                        placeholder="搜索：青龙 / 魔龙 / 苍狼 / 暴君龙…"
+                        className={`w-full rounded-xl pl-8.5 pr-7 py-1.5 text-xs outline-none border ${hairlineClass} ${
+                          isDarkUi ? 'bg-white/6 text-white' : 'bg-white/90 text-slate-900'
+                        }`}
                       />
                       {animalSearch && (
                         <button
                           onClick={() => setAnimalSearch('')}
-                          className={`absolute right-2.5 top-1/2 -translate-y-1/2 ${mutedTextClass} cursor-pointer`}
+                          className={`absolute right-2 top-1/2 -translate-y-1/2 ${mutedTextClass} cursor-pointer`}
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap gap-1">
-                      {SPECIES_CATEGORIES.map((cat) => {
-                        const active = speciesFilter === cat.id;
-                        const count =
-                          cat.id === 'all'
-                            ? allAnimals.length
-                            : allAnimals.filter((a) => a.category === cat.id).length;
-                        return (
-                          <button
-                            key={cat.id}
-                            onClick={() => setSpeciesFilter(cat.id)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] transition cursor-pointer ${
-                              active ? inkActiveClass : subtleBgClass
-                            }`}
-                          >
-                            {cat.labelZh} {count}
-                          </button>
-                        );
-                      })}
+                    <div className="flex xl:hidden flex-wrap gap-1">
+                      {SPECIES_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.id}
+                          onClick={() => setSpeciesFilter(cat.id)}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] transition ${
+                            speciesFilter === cat.id ? btnActiveClass : btnSecondaryClass
+                          }`}
+                        >
+                          {cat.labelZh}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  <div className={`flex-1 overflow-y-auto ${scrollClass} p-3 grid grid-cols-2 gap-2 content-start`}>
+                  <div className={`flex-1 overflow-y-auto ${scrollClass} p-2 space-y-1.5`}>
                     {filteredAnimals.map((animal) => {
                       const isSelected = animal.id === selectedAnimal.id;
                       return (
                         <button
                           key={animal.id}
                           onClick={() => setSelectedAnimalId(animal.id)}
-                          className={`p-2.5 rounded-2xl text-left transition flex items-center gap-2.5 cursor-pointer border ${
+                          className={`w-full p-2 rounded-xl text-left transition flex items-center gap-2.5 cursor-pointer border ${
                             isSelected
                               ? isDarkUi
-                                ? 'bg-white/15 border-amber-400 shadow-sm'
-                                : 'bg-slate-900 text-white border-slate-900 shadow-md'
-                              : `${subtleBgClass} ${hairlineClass}`
+                                ? 'bg-amber-400/18 border-amber-400 shadow-xs'
+                                : 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : isDarkUi
+                              ? 'bg-white/4 hover:bg-white/10 border-white/8'
+                              : 'bg-white/75 hover:bg-white border-slate-200/80'
                           }`}
                         >
                           <SpeciesGlyph
@@ -945,7 +733,20 @@ export function App() {
                             sizeClass="w-9 h-9"
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold truncate">{animal.nameZh}</div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold truncate">{animal.nameZh}</span>
+                              {animal.badge && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.2 rounded font-semibold shrink-0 ${
+                                    isSelected && !isDarkUi
+                                      ? 'bg-amber-400 text-zinc-950'
+                                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {animal.badge}
+                                </span>
+                              )}
+                            </div>
                             <div
                               className={`text-[10px] truncate ${
                                 isSelected && !isDarkUi ? 'text-slate-300' : mutedTextClass
@@ -961,257 +762,28 @@ export function App() {
                 </>
               )}
 
-              {/* ---------- 抽屉 B：游戏状态机动作列表 ---------- */}
-              {activeDrawer === 'actions' && (
-                <>
-                  <div className={`p-3 border-b ${hairlineClass} space-y-2 shrink-0`}>
-                    <div className="relative">
-                      <Search
-                        className={`w-3.5 h-3.5 ${mutedTextClass} absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none`}
-                      />
-                      <input
-                        type="text"
-                        value={actionSearch}
-                        onChange={(e) => setActionSearch(e.target.value)}
-                        placeholder="筛选动作：待机 / 行走 / 奔跑 / 攻击 / 死亡…"
-                        className={`w-full rounded-full pl-8.5 pr-7 py-1.5 text-xs outline-none border ${hairlineClass} ${subtleBgClass}`}
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {(
-                        [
-                          { id: 'all', label: '全部' },
-                          { id: 'idle', label: '待机' },
-                          { id: 'locomotion', label: '移动' },
-                          { id: 'combat', label: '攻击' },
-                          { id: 'reaction', label: '受击/死亡' },
-                          { id: 'special', label: '生态' },
-                        ] as const
-                      ).map((t) => (
+              {/* 页签 B：无影棚舞台、地面与检视材质 */}
+              {leftMode === 'stage' && (
+                <div className={`flex-1 overflow-y-auto ${scrollClass} p-3.5 space-y-4`}>
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold">无影棚背景色</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {STAGE_BACKDROPS.map((bg) => (
                         <button
-                          key={t.id}
-                          onClick={() => setActionGroupFilter(t.id)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] transition cursor-pointer ${
-                            actionGroupFilter === t.id ? inkActiveClass : subtleBgClass
+                          key={bg.id}
+                          onClick={() => setBackdropId(bg.id)}
+                          className={`p-2 rounded-xl flex items-center gap-2 text-left text-xs transition ${
+                            backdropId === bg.id ? btnActiveClass : btnSecondaryClass
                           }`}
                         >
-                          {t.label}
+                          <span
+                            className="w-5 h-5 rounded-full shrink-0 border border-black/15"
+                            style={{ background: `radial-gradient(circle, ${bg.centerHex}, ${bg.edgeHex})` }}
+                          />
+                          <span className="truncate">{bg.nameZh}</span>
                         </button>
                       ))}
-                    </div>
-                  </div>
-
-                  <div className={`flex-1 overflow-y-auto ${scrollClass} p-3 space-y-3`}>
-                    {groupedClips.map(({ group, meta, items }) => (
-                      <div key={group} className="space-y-1.5">
-                        <div className="flex items-center justify-between px-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
-                            <span className="text-xs font-bold">{meta.labelZh}</span>
-                            <span className={`text-[10px] ${mutedTextClass}`}>{meta.labelEn}</span>
-                          </div>
-                          <span className={`text-[10px] ${mutedTextClass}`}>{items.length}</span>
-                        </div>
-
-                        <div className="space-y-1">
-                          {items.map((clip) => {
-                            const active = clip.index === activeClipIndex;
-                            return (
-                              <div
-                                key={clip.index}
-                                onClick={() => {
-                                  setActiveClipIndex(clip.index);
-                                  setIsPlaying(true);
-                                }}
-                                className={`px-3 py-2 rounded-2xl flex items-center justify-between gap-2 transition cursor-pointer border ${
-                                  active
-                                    ? isDarkUi
-                                      ? 'bg-white/16 border-amber-400/80'
-                                      : 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                                    : `${subtleBgClass} border-transparent`
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold truncate">{clip.labelZh}</div>
-                                  <div
-                                    className={`text-[10px] truncate ${
-                                      active && !isDarkUi ? 'text-slate-300' : mutedTextClass
-                                    }`}
-                                  >
-                                    {clip.cleanEn} · {clip.duration.toFixed(2)}s / {clip.frameCount}F
-                                  </div>
-                                </div>
-
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDownloadSingleFBX(clip.index);
-                                  }}
-                                  title={`下载 ${clip.cleanEn}.fbx`}
-                                  className={`p-1.5 rounded-full transition cursor-pointer ${
-                                    active && !isDarkUi
-                                      ? 'bg-white/15 hover:bg-amber-400 hover:text-zinc-950 text-white'
-                                      : `${subtleBgClass} hover:bg-amber-500 hover:text-zinc-950`
-                                  }`}
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {/* ---------- 抽屉 C：FBX 骨骼动画导出中心 ---------- */}
-              {activeDrawer === 'export' && (
-                <div className={`flex-1 overflow-y-auto ${scrollClass} p-4 space-y-4`}>
-                  <div className={`p-3.5 rounded-2xl border ${hairlineClass} ${subtleBgClass} space-y-1`}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold">{selectedAnimal.nameZh}</span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-semibold">
-                        Kaydara FBX 7.4 Binary
-                      </span>
-                    </div>
-                    <p className={`text-[11px] ${mutedTextClass}`}>
-                      当前选中动作：<strong>{activeClipMeta?.labelZh || '待机'}</strong>（{activeClipMeta?.cleanEn}）
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold">1. 模型蒙皮选项</div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <button
-                        onClick={() => setExportWithSkin(true)}
-                        className={`py-2 px-3 rounded-xl transition cursor-pointer ${
-                          exportWithSkin ? inkActiveClass : subtleBgClass
-                        }`}
-                      >
-                        带蒙皮 (With Skin)
-                      </button>
-                      <button
-                        onClick={() => setExportWithSkin(false)}
-                        className={`py-2 px-3 rounded-xl transition cursor-pointer ${
-                          !exportWithSkin ? inkActiveClass : subtleBgClass
-                        }`}
-                      >
-                        纯骨骼 (Without Skin)
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold">2. 根骨骼运动与采样帧率</div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <button
-                        onClick={() => setInPlace(true)}
-                        className={`py-2 px-3 rounded-xl transition cursor-pointer ${
-                          inPlace ? inkActiveClass : subtleBgClass
-                        }`}
-                      >
-                        原地锁定 (In-Place)
-                      </button>
-                      <button
-                        onClick={() => setInPlace(false)}
-                        className={`py-2 px-3 rounded-xl transition cursor-pointer ${
-                          !inPlace ? inkActiveClass : subtleBgClass
-                        }`}
-                      >
-                        保留位移 (Root Motion)
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                      {([30, 60] as const).map((fpsVal) => (
-                        <button
-                          key={fpsVal}
-                          onClick={() => setExportFps(fpsVal)}
-                          className={`py-1.5 px-3 rounded-xl font-mono transition cursor-pointer ${
-                            exportFps === fpsVal ? inkActiveClass : subtleBgClass
-                          }`}
-                        >
-                          {fpsVal} FPS 关键帧采样
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 space-y-2">
-                    <button
-                      onClick={() => handleDownloadSingleFBX()}
-                      disabled={isLoading || rawClips.length === 0}
-                      className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-zinc-950 font-bold text-xs flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(245,158,11,0.35)] transition cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 stroke-[2.4]" />
-                      <span>下载当前动作 .FBX（{activeClipMeta?.labelZh}）</span>
-                    </button>
-
-                    <button
-                      onClick={handleDownloadFullPack}
-                      disabled={isLoading || !!zipProgress}
-                      className={`w-full py-2.5 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer border ${hairlineClass} ${subtleBgClass}`}
-                    >
-                      <FolderArchive className="w-4 h-4 text-amber-500" />
-                      <span>
-                        {zipProgress
-                          ? `正在烘焙打包 ${zipProgress.current}/${zipProgress.total}…`
-                          : `打包下载该角色全部 ${rawClips.length} 套 FBX (.zip)`}
-                      </span>
-                    </button>
-
-                    <a
-                      href={selectedAnimal.file}
-                      download={`LZM3D_${selectedAnimal.nameEn.replace(/\s+/g, '_')}.glb`}
-                      className={`w-full py-2 px-4 rounded-2xl text-xs font-medium flex items-center justify-center gap-1.5 transition border ${hairlineClass} ${subtleBgClass}`}
-                    >
-                      <span>下载原始轻量化 .GLB 模型</span>
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {/* ---------- 抽屉 D：画面 · 无影墙舞台与镜头设置 ---------- */}
-              {activeDrawer === 'stage' && (
-                <div className={`flex-1 overflow-y-auto ${scrollClass} p-4 space-y-5`}>
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-bold">摄影棚无影墙背景</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {STAGE_BACKDROPS.map((bg) => {
-                        const active = backdropId === bg.id;
-                        return (
-                          <button
-                            key={bg.id}
-                            onClick={() => setBackdropId(bg.id)}
-                            className={`p-2.5 rounded-2xl flex items-center gap-2.5 text-left transition cursor-pointer border ${
-                              active ? 'border-amber-500 ring-2 ring-amber-500/25' : `${hairlineClass} ${subtleBgClass}`
-                            }`}
-                          >
-                            <span
-                              className="w-7 h-7 rounded-full shrink-0 border border-black/15 shadow-inner"
-                              style={{
-                                background: `radial-gradient(circle, ${bg.centerHex} 20%, ${bg.edgeHex} 100%)`,
-                              }}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{bg.nameZh}</div>
-                              <div className={`text-[10px] truncate ${mutedTextClass}`}>{bg.nameEn}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-
-                      {/* 自选背景色 */}
-                      <label
-                        className={`p-2.5 rounded-2xl flex items-center gap-2.5 text-left transition cursor-pointer border ${
-                          backdropId === 'custom'
-                            ? 'border-amber-500 ring-2 ring-amber-500/25'
-                            : `${hairlineClass} ${subtleBgClass}`
-                        }`}
-                      >
+                      <label className={`p-2 rounded-xl flex items-center gap-2 text-xs ${btnSecondaryClass}`}>
                         <input
                           type="color"
                           value={customBackdropHex}
@@ -1219,31 +791,28 @@ export function App() {
                             setCustomBackdropHex(e.target.value);
                             setBackdropId('custom');
                           }}
-                          className="w-7 h-7 rounded-full border-0 cursor-pointer bg-transparent"
+                          className="w-5 h-5 rounded-full border-0 cursor-pointer bg-transparent"
                         />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold">自选颜色</div>
-                          <div className={`text-[10px] font-mono ${mutedTextClass}`}>{customBackdropHex}</div>
-                        </div>
+                        <span>自选色</span>
                       </label>
                     </div>
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-xs font-bold">地面模式</div>
+                    <div className="text-xs font-bold">地面承托</div>
                     <div className="grid grid-cols-3 gap-1.5 text-xs">
                       {(
                         [
-                          { id: 'shadow', label: '只留阴影' },
-                          { id: 'grid', label: '柔和网格' },
-                          { id: 'pedestal', label: '展厅圆台' },
+                          { id: 'shadow', label: '纯阴影' },
+                          { id: 'grid', label: '坐标格' },
+                          { id: 'pedestal', label: '展台' },
                         ] as Array<{ id: GroundMode; label: string }>
                       ).map((g) => (
                         <button
                           key={g.id}
                           onClick={() => setGroundMode(g.id)}
-                          className={`py-2 rounded-xl transition cursor-pointer ${
-                            groundMode === g.id ? inkActiveClass : subtleBgClass
+                          className={`py-1.5 rounded-xl transition ${
+                            groundMode === g.id ? btnActiveClass : btnSecondaryClass
                           }`}
                         >
                           {g.label}
@@ -1253,20 +822,20 @@ export function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-xs font-bold">模型检视模式</div>
+                    <div className="text-xs font-bold">表面检视模式</div>
                     <div className="grid grid-cols-3 gap-1.5 text-xs">
                       {(
                         [
-                          { id: 'standard', label: '标准着色' },
+                          { id: 'standard', label: '标准色' },
                           { id: 'clay', label: '雕塑白模' },
-                          { id: 'wireframe', label: '拓扑线框' },
+                          { id: 'wireframe', label: '线框' },
                         ] as Array<{ id: ShadingInspectMode; label: string }>
                       ).map((m) => (
                         <button
                           key={m.id}
                           onClick={() => setShadingMode(m.id)}
-                          className={`py-2 rounded-xl transition cursor-pointer ${
-                            shadingMode === m.id ? inkActiveClass : subtleBgClass
+                          className={`py-1.5 rounded-xl transition ${
+                            shadingMode === m.id ? btnActiveClass : btnSecondaryClass
                           }`}
                         >
                           {m.label}
@@ -1275,104 +844,87 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold">镜头等效焦距</span>
-                      <span className={`font-mono ${mutedTextClass}`}>{focalLengthMm} mm</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-bold">摄影机焦距</span>
+                      <span className={`font-mono ${mutedTextClass}`}>{focalLengthMm}mm</span>
                     </div>
                     <input
                       type="range"
                       min={24}
                       max={85}
-                      step={1}
                       value={focalLengthMm}
                       onChange={(e) => setFocalLengthMm(Number(e.target.value))}
                       className={`${sliderClass} w-full`}
                     />
-                    <div className={`flex justify-between text-[10px] ${mutedTextClass}`}>
-                      <span>24mm 广角张力</span>
-                      <span>50mm 标准人眼</span>
-                      <span>85mm 肖像特写</span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold">快照画质规格</div>
+                    <div className="grid grid-cols-3 gap-1.5 text-xs">
+                      {([1, 2, 4] as const).map((sc) => (
+                        <button
+                          key={sc}
+                          onClick={() => setPhotoScale(sc)}
+                          className={`py-1.5 rounded-xl font-mono transition ${
+                            photoScale === sc ? btnActiveClass : btnSecondaryClass
+                          }`}
+                        >
+                          {sc}K 拍照
+                        </button>
+                      ))}
                     </div>
                   </div>
+
+                  <button
+                    onClick={() => setShowBoneModal(true)}
+                    className={`w-full py-2 rounded-xl text-xs font-semibold transition ${btnSecondaryClass}`}
+                  >
+                    检视 Rigify 骨骼节点清单 ({modelStats.bones} 根)
+                  </button>
                 </div>
               )}
 
-              {/* ---------- 抽屉 E：灯光 · 8 套专业棚拍预设与实时微调 ---------- */}
-              {activeDrawer === 'lighting' && (
-                <div className={`flex-1 overflow-y-auto ${scrollClass} p-4 space-y-5`}>
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-bold">棚拍风格预设</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {LIGHTING_PRESETS.map((preset) => {
-                        const active = activeLightingPresetId === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            onClick={() => applyLightingPreset(preset.id)}
-                            className={`p-2.5 rounded-2xl flex items-center gap-2.5 text-left transition cursor-pointer border ${
-                              active ? 'border-amber-500 ring-2 ring-amber-500/25' : `${hairlineClass} ${subtleBgClass}`
-                            }`}
-                          >
-                            <span
-                              className="w-7 h-7 rounded-full shrink-0 border border-black/10 shadow-xs"
-                              style={{ background: preset.previewGradient }}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{preset.nameZh}</div>
-                              <div className={`text-[10px] truncate ${mutedTextClass}`}>{preset.tag}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+              {/* 页签 C：8 套棚拍布光预设与角度微调 */}
+              {leftMode === 'lighting' && (
+                <div className={`flex-1 overflow-y-auto ${scrollClass} p-3.5 space-y-4`}>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LIGHTING_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        onClick={() => applyLightingPreset(preset.id)}
+                        className={`p-2 rounded-xl flex items-center gap-2 text-left text-xs transition ${
+                          activeLightingPresetId === preset.id ? btnActiveClass : btnSecondaryClass
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full shrink-0 border border-black/15"
+                          style={{ background: preset.previewGradient }}
+                        />
+                        <span className="truncate">{preset.nameZh}</span>
+                      </button>
+                    ))}
                   </div>
 
-                  <div className={`pt-3 border-t ${hairlineClass} space-y-3`}>
-                    <div className="text-xs font-bold">手动灯光微调</div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span>主光水平角度</span>
+                  <div className={`pt-3 border-t ${hairlineClass} space-y-2.5 text-xs`}>
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span>主光旋转角</span>
                         <span className={`font-mono ${mutedTextClass}`}>{lighting.keyAzimuth}°</span>
                       </div>
                       <input
                         type="range"
                         min={-180}
                         max={180}
-                        step={1}
                         value={lighting.keyAzimuth}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, keyAzimuth: Number(e.target.value) }))
-                        }
+                        onChange={(e) => setLighting((p) => ({ ...p, keyAzimuth: Number(e.target.value) }))}
                         className={`${sliderClass} w-full`}
                       />
                     </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span>主光高度仰角</span>
-                        <span className={`font-mono ${mutedTextClass}`}>{lighting.keyElevation}°</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={8}
-                        max={85}
-                        step={1}
-                        value={lighting.keyElevation}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, keyElevation: Number(e.target.value) }))
-                        }
-                        className={`${sliderClass} w-full`}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
+                    <div>
+                      <div className="flex justify-between mb-1">
                         <span>主光强度</span>
-                        <span className={`font-mono ${mutedTextClass}`}>
-                          {Math.round(lighting.keyIntensity * 100)}%
-                        </span>
+                        <span className={`font-mono ${mutedTextClass}`}>{Math.round(lighting.keyIntensity * 100)}%</span>
                       </div>
                       <input
                         type="range"
@@ -1380,19 +932,14 @@ export function App() {
                         max={3.5}
                         step={0.05}
                         value={lighting.keyIntensity}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, keyIntensity: Number(e.target.value) }))
-                        }
+                        onChange={(e) => setLighting((p) => ({ ...p, keyIntensity: Number(e.target.value) }))}
                         className={`${sliderClass} w-full`}
                       />
                     </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span>逆光轮廓强度</span>
-                        <span className={`font-mono ${mutedTextClass}`}>
-                          {Math.round(lighting.rimIntensity * 100)}%
-                        </span>
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span>轮廓光强度</span>
+                        <span className={`font-mono ${mutedTextClass}`}>{Math.round(lighting.rimIntensity * 100)}%</span>
                       </div>
                       <input
                         type="range"
@@ -1400,49 +947,7 @@ export function App() {
                         max={3.5}
                         step={0.05}
                         value={lighting.rimIntensity}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, rimIntensity: Number(e.target.value) }))
-                        }
-                        className={`${sliderClass} w-full`}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span>整体画面曝光</span>
-                        <span className={`font-mono ${mutedTextClass}`}>
-                          {Math.round(lighting.exposure * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.55}
-                        max={1.75}
-                        step={0.02}
-                        value={lighting.exposure}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, exposure: Number(e.target.value) }))
-                        }
-                        className={`${sliderClass} w-full`}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span>地面阴影浓度</span>
-                        <span className={`font-mono ${mutedTextClass}`}>
-                          {Math.round(lighting.shadowOpacity * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={0.75}
-                        step={0.02}
-                        value={lighting.shadowOpacity}
-                        onChange={(e) =>
-                          setLighting((prev) => ({ ...prev, shadowOpacity: Number(e.target.value) }))
-                        }
+                        onChange={(e) => setLighting((p) => ({ ...p, rimIntensity: Number(e.target.value) }))}
                         className={`${sliderClass} w-full`}
                       />
                     </div>
@@ -1452,214 +957,367 @@ export function App() {
             </aside>
           )}
 
-          {/* 6. 底部居中双层悬浮胶囊堆栈（上层：播放进度条 / 下层：5 大功能 Dock） */}
-          <div className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-[660px] flex flex-col items-center gap-2 pointer-events-none">
-            {/* 上层：Resonance 同款纤薄圆角播放条 */}
-            {!collapsePlaybar ? (
-              <div
-                className={`${glassClass} pointer-events-auto w-full rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5`}
-              >
-                <button
-                  onClick={() =>
-                    setActiveClipIndex((idx) =>
-                      rawClips.length > 0 ? (idx - 1 + rawClips.length) % rawClips.length : 0
-                    )
-                  }
-                  className={`p-1 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                  title="上一个动作 ([)"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
+          {/* 3. 右侧可折叠“双跑姿与爆发攻击动作矩阵 + FBX 导出浮刃 (Action & FBX Blade)” */}
+          {rightBladeOpen && (
+            <aside
+              className={`fixed right-3 top-[66px] bottom-[104px] w-[308px] z-20 hidden md:flex ${glassClass} nx-drawer-enter rounded-2xl flex-col overflow-hidden`}
+            >
+              {/* 顶部当前角色简介（只读文字信息区，无按钮灰框混淆） */}
+              <div className={`px-3.5 py-2.5 border-b ${hairlineClass} shrink-0`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold">{selectedAnimal.nameZh} · 动作矩阵</span>
+                  <span className={`text-[10px] font-mono ${mutedTextClass} select-none`}>
+                    全循环 · {categorizedClips.length} 组
+                  </span>
+                </div>
+                <p className={`text-[11px] ${mutedTextClass} mt-0.5 line-clamp-2 leading-snug select-none`}>
+                  {selectedAnimal.description}
+                </p>
+              </div>
 
-                <button
-                  onClick={() => setIsPlaying((p) => !p)}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-                    isDarkUi
-                      ? 'bg-[#f5f5f7] text-[#14161f] hover:bg-white'
-                      : 'bg-[#1d1d1f] text-white hover:bg-black'
-                  } shadow-md`}
-                  title="播放 / 暂停 (Space)"
-                >
-                  {isPlaying ? (
-                    <Pause className="w-4 h-4 fill-current" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  )}
-                </button>
-
-                <button
-                  onClick={() =>
-                    setActiveClipIndex((idx) => (rawClips.length > 0 ? (idx + 1) % rawClips.length : 0))
-                  }
-                  className={`p-1 rounded-full transition cursor-pointer ${subtleBgClass}`}
-                  title="下一个动作 (])"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-
-                {/* 动作标题 + 状态快切 + 进度滑条 */}
-                <div className="flex-1 min-w-0 flex flex-col gap-1 px-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs font-bold truncate">
-                        {activeClipMeta?.labelZh || '准备动作…'}
-                      </span>
-                      <div className="hidden md:flex items-center gap-1 ml-1">
-                        {quickStateSlots.map((s) => {
-                          const isCur = activeClipIndex === s.idx;
-                          return (
-                            <button
-                              key={s.key}
-                              onClick={() => {
-                                setActiveClipIndex(s.idx);
-                                setIsPlaying(true);
-                              }}
-                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer ${
-                                isCur ? inkActiveClass : subtleBgClass
-                              }`}
-                            >
-                              {s.short}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <span className={`text-[11px] font-mono tabular-nums shrink-0 ${mutedTextClass}`}>
-                      {formatTimecode(currentTime)} / {formatTimecode(duration)}
-                      <span className="hidden sm:inline"> · {currentFrame}/{totalFrames}F</span>
-                    </span>
-                  </div>
-
+              {/* 动作过滤框 */}
+              <div className={`px-3 py-2 border-b ${hairlineClass} shrink-0`}>
+                <div className="relative">
+                  <Search
+                    className={`w-3.5 h-3.5 ${mutedTextClass} absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none`}
+                  />
                   <input
-                    type="range"
-                    min={0}
-                    max={duration}
-                    step={0.005}
-                    value={Math.min(currentTime, duration)}
-                    onChange={(e) => {
-                      const t = parseFloat(e.target.value);
-                      setCurrentTime(t);
-                      viewportRef.current?.seekToTime(t);
-                    }}
-                    className={`${sliderClass} w-full`}
+                    type="text"
+                    value={actionSearch}
+                    onChange={(e) => setActionSearch(e.target.value)}
+                    placeholder="检索：交叉跑 / 同侧跑 / 攻击 / 瘫趴…"
+                    className={`w-full rounded-xl pl-8 pr-7 py-1.5 text-xs outline-none border ${hairlineClass} ${
+                      isDarkUi ? 'bg-white/6 text-white' : 'bg-white/90 text-slate-900'
+                    }`}
                   />
                 </div>
-
-                {/* 倍速循环与折叠按钮 */}
-                <button
-                  onClick={() => {
-                    const nextIdx = (SPEED_CYCLE.indexOf(playbackSpeed) + 1) % SPEED_CYCLE.length;
-                    setPlaybackSpeed(SPEED_CYCLE[nextIdx]);
-                  }}
-                  className={`px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition cursor-pointer ${subtleBgClass}`}
-                  title="点击切换播放倍速"
-                >
-                  {playbackSpeed}×
-                </button>
-
-                <button
-                  onClick={() => setLoopMode((m) => (m === 'loop' ? 'once' : 'loop'))}
-                  className={`p-1.5 rounded-full transition cursor-pointer ${
-                    loopMode === 'loop' ? subtleBgClass : 'opacity-45 hover:opacity-80'
-                  }`}
-                  title={loopMode === 'loop' ? '当前：循环播放' : '当前：单次播放'}
-                >
-                  <Repeat className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  onClick={() => setCollapsePlaybar(true)}
-                  className={`p-1 rounded-full transition cursor-pointer ${mutedTextClass} hover:opacity-100`}
-                  title="收起播放条 (T)"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </button>
               </div>
-            ) : (
-              <button
-                onClick={() => setCollapsePlaybar(false)}
-                className={`${glassClass} pointer-events-auto px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer`}
-              >
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span>{activeClipMeta?.labelZh || '展开播放条'}</span>
-              </button>
-            )}
 
-            {/* 下层：5 枚核心工作台胶囊 Dock */}
-            <div className={`${glassClass} pointer-events-auto rounded-full p-1.5 flex items-center gap-1`}>
-              {(
-                [
-                  { id: 'models', label: '动物', icon: Cat },
-                  { id: 'actions', label: '动作', icon: Film },
-                  { id: 'export', label: '导出 FBX', icon: Download },
-                  { id: 'stage', label: '画面', icon: Palette },
-                  { id: 'lighting', label: '灯光', icon: Lightbulb },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = activeDrawer === item.id;
-                return (
+              {/* 分组循环动作列表 */}
+              <div className={`flex-1 overflow-y-auto ${scrollClass} p-2.5 space-y-3`}>
+                {groupedClips.map(({ group, meta, items }) => (
+                  <div key={group} className="space-y-1">
+                    <div className="flex items-center justify-between px-1 select-none">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
+                        <span className="text-[11px] font-bold">{meta.labelZh}</span>
+                      </div>
+                      <span className={`text-[10px] font-mono ${mutedTextClass}`}>{items.length}</span>
+                    </div>
+
+                    {items.map((clip) => {
+                      const active = clip.index === activeClipIndex;
+                      return (
+                        <div
+                          key={clip.index}
+                          onClick={() => {
+                            setActiveClipIndex(clip.index);
+                            setIsPlaying(true);
+                          }}
+                          className={`px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer border ${
+                            active
+                              ? isDarkUi
+                                ? 'bg-amber-400/20 border-amber-400 shadow-xs'
+                                : 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : isDarkUi
+                              ? 'bg-white/4 hover:bg-white/10 border-white/8'
+                              : 'bg-white/80 hover:bg-white border-slate-200/80'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold truncate">{clip.labelZh}</div>
+                            <div
+                              className={`text-[10px] font-mono truncate ${
+                                active && !isDarkUi ? 'text-slate-300' : mutedTextClass
+                              }`}
+                            >
+                              {clip.cleanEn} · {clip.duration.toFixed(2)}s
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDownloadSingleFBX(clip.index);
+                            }}
+                            title={`单独下载 ${clip.cleanEn}.fbx`}
+                            className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                              active && !isDarkUi
+                                ? 'bg-white/15 hover:bg-amber-400 hover:text-zinc-950 border-white/20 text-white'
+                                : 'bg-amber-500/12 hover:bg-amber-500 hover:text-zinc-950 border-amber-500/30 text-amber-600 dark:text-amber-300'
+                            }`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+
+              {/* 底部常驻：Blender 5.2 / Unity / UE5 洁净 FBX 导出坞 */}
+              <div className={`p-3 border-t ${hairlineClass} space-y-2 shrink-0`}>
+                <div className="flex items-center justify-between select-none">
+                  <span className="text-[11px] font-bold">洁净二进制 FBX 7.4 导出</span>
+                  <span className={`text-[10px] font-mono ${mutedTextClass}`}>厘米制 · 零乱线</span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1 text-[11px]">
                   <button
-                    key={item.id}
-                    onClick={() => toggleDrawer(item.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                      active ? inkActiveClass : `hover:opacity-100 ${subtleBgClass}`
+                    onClick={() => setExportWithSkin(true)}
+                    className={`col-span-2 py-1 rounded-lg transition ${
+                      exportWithSkin ? btnActiveClass : btnSecondaryClass
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{item.label}</span>
+                    带蒙皮网格
+                  </button>
+                  <button
+                    onClick={() => setExportWithSkin(false)}
+                    className={`py-1 rounded-lg transition ${
+                      !exportWithSkin ? btnActiveClass : btnSecondaryClass
+                    }`}
+                  >
+                    纯骨架
+                  </button>
+                  <button
+                    onClick={() => setExportFps((f) => (f === 30 ? 60 : 30))}
+                    className={`py-1 rounded-lg font-mono transition ${btnSecondaryClass}`}
+                    title="切换导出采样帧率"
+                  >
+                    {exportFps}F
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => handleDownloadSingleFBX()}
+                  disabled={isLoading || rawClips.length === 0}
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-[0_4px_16px_rgba(245,158,11,0.38)] transition cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4 stroke-[2.4]" />
+                  <span className="truncate">下载当前 .FBX（{activeClipMeta?.labelZh}）</span>
+                </button>
+
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  <button
+                    onClick={handleDownloadFullPack}
+                    disabled={isLoading || !!zipProgress}
+                    className={`col-span-2 py-1.5 px-2 rounded-xl font-semibold flex items-center justify-center gap-1 transition ${btnSecondaryClass}`}
+                  >
+                    <FolderArchive className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">
+                      {zipProgress
+                        ? `打包 ${zipProgress.current}/${zipProgress.total}`
+                        : `整套 ${rawClips.length} 动作 .ZIP`}
+                    </span>
+                  </button>
+
+                  <a
+                    href={selectedAnimal.file}
+                    download={`LZM3D_${selectedAnimal.nameEn.replace(/\s+/g, '_')}.glb`}
+                    className={`py-1.5 px-2 rounded-xl font-medium flex items-center justify-center transition ${btnSecondaryClass}`}
+                  >
+                    原始 GLB
+                  </a>
+                </div>
+              </div>
+            </aside>
+          )}
+
+          {/* 4. 底部居中原创“双跑姿与多段攻击快切条 + 帧级时间轴控制台” */}
+          <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-[760px] flex flex-col items-center gap-1.5 pointer-events-none">
+            {/* 上排：双跑姿 & 三段爆发攻击一键直达矩阵条 */}
+            <div
+              className={`${glassClass} pointer-events-auto rounded-xl px-2 py-1 flex items-center gap-1 overflow-x-auto max-w-full`}
+            >
+              {quickActionPills.map((slot) => {
+                const active = activeClipIndex === slot.idx;
+                return (
+                  <button
+                    key={slot.key}
+                    onClick={() => {
+                      setActiveClipIndex(slot.idx);
+                      setIsPlaying(true);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap transition flex items-center gap-1 ${
+                      active ? btnActiveClass : btnSecondaryClass
+                    }`}
+                  >
+                    <span className="opacity-60 font-mono text-[10px]">{slot.key}</span>
+                    <span>{slot.label}</span>
                   </button>
                 );
               })}
             </div>
+
+            {/* 下排：高精度逐帧时间轴与相机快照台 */}
+            <div
+              className={`${glassClass} pointer-events-auto w-full rounded-2xl px-3 py-2 flex items-center gap-2.5`}
+            >
+              <button
+                onClick={() => {
+                  setIsPlaying(false);
+                  viewportRef.current?.stepFrame(-1);
+                }}
+                className={`p-1.5 rounded-lg transition ${btnSecondaryClass}`}
+                title="上一帧"
+              >
+                <SkipBack className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                onClick={() => setIsPlaying((p) => !p)}
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition ${btnActiveClass}`}
+                title="播放 / 暂停 (Space)"
+              >
+                {isPlaying ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                )}
+              </button>
+
+              <button
+                onClick={() => {
+                  setIsPlaying(false);
+                  viewportRef.current?.stepFrame(1);
+                }}
+                className={`p-1.5 rounded-lg transition ${btnSecondaryClass}`}
+                title="下一帧"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="flex-1 min-w-0 flex flex-col gap-1 px-1">
+                <div className="flex items-center justify-between text-[11px] select-none">
+                  <span className="font-bold truncate">{activeClipMeta?.labelZh || '加载中…'}</span>
+                  <span className={`font-mono tabular-nums shrink-0 ${mutedTextClass}`}>
+                    {formatTimecode(currentTime)} / {formatTimecode(duration)} · {currentFrame}/{totalFrames}F
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration}
+                  step={0.005}
+                  value={Math.min(currentTime, duration)}
+                  onChange={(e) => {
+                    const t = parseFloat(e.target.value);
+                    setCurrentTime(t);
+                    viewportRef.current?.seekToTime(t);
+                  }}
+                  className={`${sliderClass} w-full`}
+                />
+              </div>
+
+              <div className="hidden sm:flex items-center gap-1">
+                {SPEED_OPTIONS.map((spd) => (
+                  <button
+                    key={spd}
+                    onClick={() => setPlaybackSpeed(spd)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono transition ${
+                      playbackSpeed === spd ? btnActiveClass : btnSecondaryClass
+                    }`}
+                  >
+                    {spd}×
+                  </button>
+                ))}
+              </div>
+
+              <div className={`h-5 w-px ${isDarkUi ? 'bg-white/12' : 'bg-slate-900/10'} hidden sm:block`} />
+
+              {/* 镜头复位、环绕、分享与超清快照按钮 */}
+              <button
+                onClick={() => setAutoRotate((v) => !v)}
+                className={`hidden sm:flex p-1.5 rounded-lg transition ${
+                  autoRotate ? btnActiveClass : btnSecondaryClass
+                }`}
+                title="镜头自动环绕"
+              >
+                <Compass className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                onClick={() => viewportRef.current?.resetCamera()}
+                className={`p-1.5 rounded-lg transition ${btnSecondaryClass}`}
+                title="重置最佳镜头视角 (R)"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                onClick={handleShutterCapture}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setPhotoTransparent((v) => !v);
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition ${btnSecondaryClass}`}
+                title="点击保存 2K 高清截图（右键切换透明底 PNG）"
+              >
+                <Camera className="w-3.5 h-3.5 text-amber-500" />
+                <span className="hidden md:inline">{photoTransparent ? '透明拍' : `${photoScale}K拍`}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  setCopiedLink(true);
+                  showToast('已复制当前灵兽分享直链！');
+                  setTimeout(() => setCopiedLink(false), 2000);
+                }}
+                className={`hidden sm:flex p-1.5 rounded-lg transition ${btnSecondaryClass}`}
+                title="复制当前灵兽链接"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          {/* 5. 左下角 3D XYZ 实时方向球（与右侧面板错落对称，点击对齐视角） */}
+          <div className="fixed left-3.5 bottom-3 z-20 hidden xl:block">
+            <AxisGizmo
+              cameraQuatRef={cameraQuatRef}
+              isDarkUi={isDarkUi}
+              onSnapView={(dir: SnapViewDirection) => viewportRef.current?.snapCameraView(dir)}
+            />
           </div>
         </>
       )}
 
-      {/* 顶部居中优雅轻提示胶囊 */}
       {toastMsg && (
         <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 ${glassClass} px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 shadow-xl`}
+          className={`fixed top-18 left-1/2 -translate-x-1/2 z-50 ${glassClass} px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-xl`}
         >
           <Check className="w-4 h-4 text-emerald-500 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 弹窗 1：骨骼关节层级树 */}
+      {/* 弹窗 1：Rigify 洁净骨骼节点清单 */}
       {showBoneModal && (
         <div
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowBoneModal(false)}
         >
           <div
-            className={`${glassClass} rounded-3xl max-w-lg w-full max-h-[78vh] flex flex-col overflow-hidden`}
+            className={`${glassClass} rounded-2xl max-w-lg w-full max-h-[78vh] flex flex-col overflow-hidden`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`px-5 py-3.5 border-b ${hairlineClass} flex items-center justify-between`}>
               <div className="flex items-center gap-2">
                 <Bone className="w-4 h-4 text-amber-500" />
                 <h2 className="text-sm font-bold">
-                  {selectedAnimal.nameZh} · 骨骼关节树 ({modelStats.bones} Bones)
+                  {selectedAnimal.nameZh} · Rigify 标准骨骼树 ({modelStats.bones} 净骨)
                 </h2>
               </div>
-              <button
-                onClick={() => setShowBoneModal(false)}
-                className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${subtleBgClass}`}
-              >
+              <button onClick={() => setShowBoneModal(false)} className={`p-1 rounded-lg ${btnSecondaryClass}`}>
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className={`p-4 overflow-y-auto ${scrollClass} grid grid-cols-2 gap-1.5 text-xs font-mono`}>
               {modelStats.boneNames.map((bName, i) => (
-                <div
-                  key={`${bName}_${i}`}
-                  className={`px-2.5 py-1.5 rounded-xl border ${hairlineClass} ${subtleBgClass} truncate`}
-                >
-                  <span className="text-amber-500 font-semibold mr-1.5">
-                    {String(i + 1).padStart(2, '0')}.
-                  </span>
+                <div key={`${bName}_${i}`} className={`px-2.5 py-1.5 rounded-xl border ${hairlineClass}`}>
+                  <span className="text-amber-500 font-semibold mr-1.5">{String(i + 1).padStart(2, '0')}.</span>
                   {bName}
                 </div>
               ))}
@@ -1668,68 +1326,50 @@ export function App() {
         </div>
       )}
 
-      {/* 弹窗 2：引擎导入指南与快捷键 */}
+      {/* 弹窗 2：Blender 5.2 / Unity / UE5 引擎导入说明 */}
       {showGuideModal && (
         <div
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowGuideModal(false)}
         >
           <div
-            className={`${glassClass} rounded-3xl max-w-xl w-full max-h-[82vh] flex flex-col overflow-hidden`}
+            className={`${glassClass} rounded-2xl max-w-xl w-full max-h-[82vh] flex flex-col overflow-hidden`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`px-5 py-3.5 border-b ${hairlineClass} flex items-center justify-between`}>
-              <h2 className="text-sm font-bold flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                LZM3D 摄影棚快捷键与游戏引擎导入指南
-              </h2>
-              <button
-                onClick={() => setShowGuideModal(false)}
-                className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${subtleBgClass}`}
-              >
+              <h2 className="text-sm font-bold">LZM3D 3.0 · 洁净骨骼规范与 Blender / 游戏引擎导入指南</h2>
+              <button onClick={() => setShowGuideModal(false)} className={`p-1 rounded-lg ${btnSecondaryClass}`}>
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className={`p-5 overflow-y-auto ${scrollClass} space-y-4 text-xs leading-relaxed`}>
               <div>
-                <h3 className="font-bold mb-1.5">1. 摄影棚全局快捷键</h3>
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>Space</strong>：播放 / 暂停骨骼动作
-                  </div>
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>H</strong>：一键隐藏 / 唤醒全部界面
-                  </div>
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>1 ~ 5</strong>：秒切待机/走/跑/攻击/死亡
-                  </div>
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>[ / ]</strong>：切换上一个 / 下一个动作
-                  </div>
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>S / W</strong>：切换 X-Ray 骨骼 / 线框
-                  </div>
-                  <div className={`p-2 rounded-xl border ${hairlineClass} ${subtleBgClass}`}>
-                    <strong>R / T</strong>：重置视角 / 折叠播放条
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="font-bold mb-1">2. Unity / Unreal Engine 5 / Blender 导入说明</h3>
+                <h3 className="font-bold mb-1">1. Blender 5.2 LTS / 4.x 完美导入说明</h3>
                 <ul className={`list-disc pl-4 space-y-1 ${mutedTextClass}`}>
                   <li>
-                    <strong>Unity</strong>：拖入导出的 <code>.fbx</code> 后，在 Inspector 的 <code>Rig</code> 页签将{' '}
-                    <code>Animation Type</code> 设为 <code>Generic</code> 即可完整读取四足、飞禽或水生动物骨骼动画。
+                    执行 <code>文件 → 导入 → FBX (.fbx)</code>，可勾选右侧骨骼面板中的 <strong>自动骨骼朝向 (Automatic Bone Orientation)</strong> 以获得最佳八面体骨骼观感。
                   </li>
                   <li>
-                    <strong>Unreal Engine 5</strong>：首次导入 <code>With Skin</code>（或整包内的{' '}
-                    <code>00_BaseRig_WithSkin.fbx</code>）生成 Skeleton，其余动作指定同一套骨架即可。
-                  </li>
-                  <li>
-                    <strong>Blender</strong>：执行 <code>File → Import → FBX (.fbx)</code> 直接导入编辑骨骼与关键帧曲线。
+                    全站模型已统一规整为 <strong>1~2.6 米真实物理尺寸</strong>、端正站立于世界地面 <code>Z = 0</code>，且自动合并为单一网格 + 多材质槽（Outliner 仅 1 个骨架 + 1 个网格，无任何杂乱关系虚线或极点乱骨）。
                   </li>
                 </ul>
+              </div>
+              <div>
+                <h3 className="font-bold mb-1">2. Unity / Unreal Engine 5 导入说明</h3>
+                <ul className={`list-disc pl-4 space-y-1 ${mutedTextClass}`}>
+                  <li>
+                    <strong>Unity</strong>：将 <code>.fbx</code> 拖入工程，Rig 页签选择 <code>Generic</code>，Animation 页签勾选 <code>Loop Time</code> 即可无缝循环驱动双跑姿与多段爆发攻击。
+                  </li>
+                  <li>
+                    <strong>Unreal Engine 5</strong>：首次导入勾选 <code>Skeletal Mesh</code> 与 <code>Import Animations</code>，后续纯骨架动作直接指定同一 Skeleton 复用。
+                  </li>
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-bold mb-1">3. 快捷键速查</h3>
+                <p className={mutedTextClass}>
+                  <code>Space</code> 播放/暂停 · <code>1~8</code> 秒切待机/走/交叉跑/同侧跑/攻击一~三/瘫趴死亡 · <code>S</code> 骨骼透视 · <code>R</code> 重置视角 · <code>H</code> 纯净全屏。
+                </p>
               </div>
             </div>
           </div>

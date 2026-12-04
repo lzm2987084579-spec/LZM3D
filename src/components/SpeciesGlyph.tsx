@@ -9,7 +9,7 @@ interface SpeciesGlyphProps {
 }
 
 /**
- * 纯矢量高精度动物剪影徽标，自适应浅色/深色毛玻璃卡片
+ * LZM3D 专属六大灵兽界矢量徽章（含东方神龙、西方巨龙、火凤、麒麟、狮鹫等原创图腾）
  */
 export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({
   animalId,
@@ -19,92 +19,114 @@ export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({
   sizeClass = 'w-9 h-9',
 }) => {
   const renderPath = () => {
-    if (animalId === 'stag' || animalId === 'deer') {
+    if (animalId === 'loong') {
       return (
         <>
-          <path d="M14 9L17 15L12 14M34 9L31 15L36 14" stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M17 15L24 19L31 15L29 27L24 38L19 27L17 15Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          <circle cx="21.5" cy="23" r="1.2" fill={accent} />
-          <circle cx="26.5" cy="23" r="1.2" fill={accent} />
-        </>
-      );
-    }
-    if (animalId === 'wolf' || animalId === 'fox' || animalId === 'husky' || animalId === 'shiba') {
-      return (
-        <>
-          <path d="M14 12L19 19L24 17L29 19L34 12L33 26L24 37L15 26L14 12Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          <path d="M20 25L24 29L28 25" stroke={accent} strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="24" cy="33" r="1.6" fill={accent} />
-        </>
-      );
-    }
-    if (animalId === 'horse' || animalId === 'horse_white' || animalId === 'donkey' || animalId === 'alpaca') {
-      return (
-        <>
-          <path d="M17 11L21 16L27 14L33 21L29 27L24 25L21 37H15L17 21L17 11Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          <circle cx="26" cy="19.5" r="1.3" fill={accent} />
-        </>
-      );
-    }
-    if (animalId === 'bull' || animalId === 'cow') {
-      return (
-        <>
-          <path d="M10 14C10 19 15 20 17 20L31 20C33 20 38 19 38 14" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M16 19H32L30 35H18L16 19Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          <path d="M21 31H27" stroke={accent} strokeWidth="2" strokeLinecap="round" />
-        </>
-      );
-    }
-    if (category === 'prehistoric') {
-      if (animalId === 'snake') {
-        return (
           <path
-            d="M15 14C22 10 31 14 27 20C23 26 14 24 17 31C20 37 31 35 34 32"
+            d="M14 13L18 17L24 12L30 17L34 13M15 35C11 28 20 24 26 27C33 30 36 22 28 18C22 15 18 19 24 21"
             stroke={accent}
-            strokeWidth="2.6"
+            strokeWidth="2.2"
             strokeLinecap="round"
-            fill="none"
+            strokeLinejoin="round"
           />
-        );
-      }
-      return (
-        <>
-          <path d="M14 20L24 13L35 16L32 23L25 23L33 27L22 36L15 29L14 20Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          <circle cx="26" cy="17.5" r="1.3" fill={accent} />
+          <circle cx="24" cy="17" r="1.6" fill={accent} />
         </>
       );
     }
-    if (category === 'avian_arthropod') {
-      if (animalId === 'spider' || animalId === 'wasp') {
+    if (animalId === 'wyrm' || animalId === 'gryphon') {
+      return (
+        <>
+          <path
+            d="M9 17L19 23L24 14L29 23L39 17L33 30L24 36L15 30L9 17Z"
+            fill={`${accent}26`}
+            stroke={accent}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <path d="M20 14L24 19L28 14" stroke={accent} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+    }
+    if (animalId === 'phoenix') {
+      return (
+        <>
+          <path
+            d="M24 10L27 18L38 15L30 26L34 37L24 31L14 37L18 26L10 15L21 18L24 10Z"
+            fill={`${accent}28`}
+            stroke={accent}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    }
+    if (animalId === 'qilin' || animalId === 'crownhart') {
+      return (
+        <>
+          <path d="M14 10L18 16L12 15M34 10L30 16L36 15" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+          <path d="M17 16L24 20L31 16L29 28L24 37L19 28L17 16Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+        </>
+      );
+    }
+    if (category === 'predator') {
+      return (
+        <>
+          <path d="M14 12L19 19L24 17L29 19L34 12L33 26L24 37L15 26L14 12Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+          <circle cx="24" cy="32.5" r="1.5" fill={accent} />
+        </>
+      );
+    }
+    if (category === 'ungulate') {
+      if (animalId === 'irontaurus') {
         return (
           <>
-            <circle cx="24" cy="21" r="4" fill={`${accent}33`} stroke={accent} strokeWidth="1.8" />
-            <circle cx="24" cy="30" r="5.5" fill={`${accent}28`} stroke={accent} strokeWidth="1.8" />
-            <path d="M19 20L11 14M29 20L37 14M19 24L10 24M29 24L38 24M19 28L12 35M29 28L36 35" stroke={accent} strokeWidth="1.7" strokeLinecap="round" />
+            <path d="M10 14C10 19 15 20 17 20H31C33 20 38 19 38 14" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M16 19H32L30 35H18L16 19Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
           </>
         );
       }
       return (
-        <path
-          d="M10 18L22 23L26 14L30 22L38 16L31 28L24 35L18 28L10 18Z"
-          fill={`${accent}28`}
-          stroke={accent}
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+        <path d="M17 11L21 16L27 14L33 21L29 27L24 25L21 37H15L17 21V11Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+      );
+    }
+    if (category === 'prehistoric') {
+      if (animalId === 'jadeserpent') {
+        return (
+          <path
+            d="M12 34H28C34 34 34 28 26 28H18C13 28 14 22 22 22L28 14L33 15"
+            stroke={accent}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        );
+      }
+      return (
+        <path d="M14 20L24 13L35 16L32 23H25L33 27L22 36L15 29L14 20Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+      );
+    }
+    if (category === 'avian_bug') {
+      if (animalId === 'abyssspider' || animalId === 'gildedhornet') {
+        return (
+          <>
+            <circle cx="24" cy="20" r="4" fill={`${accent}30`} stroke={accent} strokeWidth="1.8" />
+            <circle cx="24" cy="30" r="5.5" fill={`${accent}26`} stroke={accent} strokeWidth="1.8" />
+            <path d="M19 20L11 14M29 20L37 14M19 25H10M29 25H38M19 29L12 36M29 29L36 36" stroke={accent} strokeWidth="1.7" strokeLinecap="round" />
+          </>
+        );
+      }
+      return (
+        <path d="M10 18L22 23L26 13L30 22L38 16L31 28L24 36L18 28L10 18Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
       );
     }
     return (
-      <>
-        <path
-          d="M10 25C15 17 26 16 33 22L39 17L37 25L39 33L33 28C26 34 15 33 10 25Z"
-          fill={`${accent}28`}
-          stroke={accent}
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-        <circle cx="17" cy="23.5" r="1.3" fill={accent} />
-      </>
+      <path
+        d="M10 25C15 17 26 16 33 22L39 17L37 25L39 33L33 28C26 34 15 33 10 25Z"
+        fill={`${accent}26`}
+        stroke={accent}
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
     );
   };
 
@@ -116,8 +138,8 @@ export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({
         width="44"
         height="44"
         rx="12"
-        fill={isDark ? '#181c26' : '#f4f6fa'}
-        stroke={isDark ? `${accent}45` : `${accent}55`}
+        fill={isDark ? '#181c27' : '#f3f5fa'}
+        stroke={isDark ? `${accent}45` : `${accent}50`}
         strokeWidth="1.2"
       />
       {renderPath()}

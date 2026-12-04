@@ -647,23 +647,36 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         canLockRootDriftRef.current = false;
 
         rawScene.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(rawScene);
+        // 严格仅对实际网格顶点计算贴地包围盒，彻底排除辅助骨骼影响，确保所有陆行/爬行动物脚底 100% 严丝合缝贴合 Y=0 地面！
+        const box = new THREE.Box3();
+        rawScene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.geometry.computeBoundingBox();
+            if (m.geometry.boundingBox) {
+              const mb = m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld);
+              box.union(mb);
+            }
+          }
+        });
+        if (box.isEmpty()) box.setFromObject(rawScene);
+
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
         box.getSize(size);
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const targetSpan = 1.88;
+        const targetSpan = 1.92;
         const normScale = targetSpan / maxDim;
 
         const wrapper = new THREE.Group();
         wrapper.scale.setScalar(normScale);
-        const hoverOffset = isFloatingSpecies ? 0.55 : 0.0;
+        const groundY = isFloatingSpecies ? Math.max(0.38, -box.min.y * normScale + 0.32) : -box.min.y * normScale;
         const baseStageX = -center.x * normScale;
         const baseStageZ = -center.z * normScale;
         stageBaseXZRef.current = { x: baseStageX, z: baseStageZ };
-        wrapper.position.set(baseStageX, -box.min.y * normScale + hoverOffset, baseStageZ);
+        wrapper.position.set(baseStageX, groundY, baseStageZ);
         wrapper.add(rawScene);
         modelStageRef.current.add(wrapper);
         currentDisplaySceneRef.current = wrapper;
@@ -691,7 +704,8 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         );
 
         const visualHeight = Math.max(0.75, size.y * normScale);
-        const targetY = hoverOffset + visualHeight * 0.42;
+        const baseFloorY = isFloatingSpecies ? 0.35 : 0.0;
+        const targetY = baseFloorY + visualHeight * 0.44;
         defaultTargetRef.current.set(0, targetY, 0);
         defaultCamPosRef.current.set(3.35, targetY + 0.95, 4.25);
 
