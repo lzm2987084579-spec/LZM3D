@@ -321,8 +321,9 @@ export function fitCleanRigifySkeleton(meshData, archetype, options = {}) {
 function buildBirdRigForStaticMesh(meshData, minX, maxX, minY, maxY, minZ, maxZ) {
   const W = maxX - minX, H = maxY - minY, L = maxZ - minZ;
   const bodyY = (minY + maxY) * 0.5;
-  const liftY = 0.52 - bodyY;
-  const origVertCount = meshData.positions.length / 3;
+  const cy = 0.76;
+  const liftY = cy - bodyY;
+  const totalV = meshData.positions.length / 3;
   const posList = Array.from(meshData.positions);
   const normList = Array.from(meshData.normals);
   const colList = Array.from(meshData.colors);
@@ -331,18 +332,26 @@ function buildBirdRigForStaticMesh(meshData, minX, maxX, minY, maxY, minZ, maxZ)
   const materials = [...meshData.materials];
 
   let bellyMinY = Infinity;
-  for (let i = 0; i < origVertCount; i++) {
+  let clawSumX = 0, clawSumZ = 0, clawCnt = 0;
+  for (let i = 0; i < totalV; i++) {
     posList[i * 3 + 1] += liftY;
-    if (Math.abs(posList[i * 3]) < W * 0.14 && Math.abs(posList[i * 3 + 2]) < L * 0.22) {
-      if (posList[i * 3 + 1] < bellyMinY) bellyMinY = posList[i * 3 + 1];
+    const vx = posList[i * 3];
+    const vy = posList[i * 3 + 1];
+    const vz = posList[i * 3 + 2];
+    const lum = (colList[i * 3] + colList[i * 3 + 1] + colList[i * 3 + 2]) / 3;
+    if (Math.abs(vx) < W * 0.16 && Math.abs(vz) < L * 0.22) {
+      if (vy < bellyMinY) bellyMinY = vy;
+      if (lum < 0.35 && vy < cy - H * 0.10) {
+        clawSumX += Math.abs(vx);
+        clawSumZ += vz;
+        clawCnt++;
+      }
     }
   }
-  if (!Number.isFinite(bellyMinY)) bellyMinY = 0.42;
+  if (!Number.isFinite(bellyMinY)) bellyMinY = 0.52;
+  const clawX = clawCnt > 0 ? Math.max(0.035, clawSumX / clawCnt) : 0.048;
+  const clawZ = clawCnt > 0 ? clawSumZ / clawCnt : -0.04;
 
-  const clawMatIdx = materials.length;
-  materials.push({ name: 'AvianTalon', color: [0.28, 0.26, 0.25], roughness: 0.5, metallic: 0.12 });
-
-  const cy = 0.52;
   const boneDefs = [];
   const boneMap = new Map();
   const addB = (name, pName, pt) => {
@@ -361,9 +370,10 @@ function buildBirdRigForStaticMesh(meshData, minX, maxX, minY, maxY, minZ, maxZ)
   addB('tail.002', 'tail.001', [0, cy - H * 0.03, -L * 0.34]);
   addB('tail.003', 'tail.002', [0, cy - H * 0.04, -L * 0.46]);
 
-  const legTopY = bellyMinY + 0.02;
-  const legMidY = bellyMinY - 0.06;
-  const legBotY = bellyMinY - 0.13;
+  // 直接将双腿骨骼精准嵌入原模型自带的腹下深色收拢鸟爪内部（零外挂分离几何体！）
+  const legTopY = bellyMinY + H * 0.13;
+  const legMidY = bellyMinY + H * 0.06;
+  const legBotY = bellyMinY + 0.015;
 
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
@@ -371,62 +381,21 @@ function buildBirdRigForStaticMesh(meshData, minX, maxX, minY, maxY, minZ, maxZ)
     addB(`wing_forearm.${side}`, `wing_upper.${side}`, [sx * W * 0.24, cy + H * 0.05, 0]);
     addB(`wing_tip.${side}`, `wing_forearm.${side}`, [sx * W * 0.39, cy + H * 0.05, -L * 0.05]);
 
-    addB(`thigh.${side}`, 'spine', [sx * 0.055, legTopY, -0.02]);
-    addB(`shin.${side}`, `thigh.${side}`, [sx * 0.055, legMidY, -0.04]);
-    addB(`foot.${side}`, `shin.${side}`, [sx * 0.055, legBotY, 0.01]);
+    addB(`thigh.${side}`, 'spine', [sx * clawX, legTopY, clawZ - 0.02]);
+    addB(`shin.${side}`, `thigh.${side}`, [sx * clawX, legMidY, clawZ]);
+    addB(`foot.${side}`, `shin.${side}`, [sx * clawX, legBotY, clawZ + 0.03]);
   }
 
-  // 在鸟腹正下方雕刻精巧比例的收拢鸟爪（绝不越过背部或尾部穿模！）
-  const legVertBones = [];
-  for (const sx of [1, -1]) {
-    const side = sx > 0 ? 'L' : 'R';
-    const segs = [
-      { p0: [sx * 0.055, legTopY, -0.02], p1: [sx * 0.055, legMidY, -0.04], r0: 0.016, r1: 0.011, b: `thigh.${side}` },
-      { p0: [sx * 0.055, legMidY, -0.04], p1: [sx * 0.055, legBotY, 0.01], r0: 0.011, r1: 0.009, b: `shin.${side}` },
-      { p0: [sx * 0.055, legBotY, -0.01], p1: [sx * 0.055, legBotY - 0.01, 0.06], r0: 0.011, r1: 0.005, b: `foot.${side}` },
-    ];
-    for (const sg of segs) {
-      const baseV = posList.length / 3;
-      const bIdx = boneMap.get(sg.b);
-      const dir = new THREE.Vector3(sg.p1[0] - sg.p0[0], sg.p1[1] - sg.p0[1], sg.p1[2] - sg.p0[2]);
-      const len = dir.length() || 0.05;
-      const geo = new THREE.CylinderGeometry(sg.r0, sg.r1, len, 6, 1);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      const mid = [(sg.p0[0] + sg.p1[0]) * 0.5, (sg.p0[1] + sg.p1[1]) * 0.5, (sg.p0[2] + sg.p1[2]) * 0.5];
-      const gp = geo.getAttribute('position');
-      const gn = geo.getAttribute('normal');
-      const gi = geo.getIndex();
-      const v = new THREE.Vector3(), n = new THREE.Vector3();
-      for (let k = 0; k < gp.count; k++) {
-        v.set(gp.getX(k), gp.getY(k), gp.getZ(k)).applyQuaternion(q);
-        n.set(gn.getX(k), gn.getY(k), gn.getZ(k)).applyQuaternion(q);
-        posList.push(v.x + mid[0], v.y + mid[1], v.z + mid[2]);
-        normList.push(n.x, n.y, n.z);
-        colList.push(0.28, 0.26, 0.25);
-        legVertBones.push([[bIdx, 1.0]]);
-      }
-      for (let t = 0; t < gi.count; t += 3) {
-        idxList.push(baseV + gi.getX(t), baseV + gi.getX(t + 1), baseV + gi.getX(t + 2));
-        matIdxList.push(clawMatIdx);
-      }
-    }
-  }
-
-  const totalV = posList.length / 3;
   const skinIndices = new Uint16Array(totalV * 4);
   const skinWeights = new Float32Array(totalV * 4);
   const halfSpan = Math.max(0.1, W * 0.5);
   const halfLen = Math.max(0.1, L * 0.5);
 
   for (let i = 0; i < totalV; i++) {
-    if (i >= origVertCount) {
-      const bPair = legVertBones[i - origVertCount][0];
-      skinIndices[i * 4] = bPair[0];
-      skinWeights[i * 4] = bPair[1];
-      continue;
-    }
     const vx = posList[i * 3];
+    const vy = posList[i * 3 + 1];
     const vz = posList[i * 3 + 2];
+    const lum = (colList[i * 3] + colList[i * 3 + 1] + colList[i * 3 + 2]) / 3;
     const absX = Math.abs(vx);
     const side = vx >= 0 ? 'L' : 'R';
 
@@ -439,6 +408,19 @@ function buildBirdRigForStaticMesh(meshData, minX, maxX, minY, maxY, minZ, maxZ)
       } else {
         const f = (ratio - 0.42) / 0.58;
         list.push([boneMap.get(`wing_forearm.${side}`), 1 - f], [boneMap.get(`wing_tip.${side}`), f]);
+      }
+    } else if (lum < 0.36 && vy < legTopY + 0.04 && vz > -halfLen * 0.24 && vz < halfLen * 0.24) {
+      // 原生腹下深色利爪顶点平滑绑定至 thigh -> shin -> foot，腿根柔和过渡至 spine 绝不脱节！
+      const hRatio = Math.max(0, Math.min(1, (legTopY + 0.03 - vy) / Math.max(0.04, legTopY + 0.03 - bellyMinY)));
+      if (hRatio < 0.35) {
+        const f = hRatio / 0.35;
+        list.push([boneMap.get('spine'), 1 - f], [boneMap.get(`thigh.${side}`), f]);
+      } else if (hRatio < 0.72) {
+        const f = (hRatio - 0.35) / 0.37;
+        list.push([boneMap.get(`thigh.${side}`), 1 - f], [boneMap.get(`shin.${side}`), f]);
+      } else {
+        const f = (hRatio - 0.72) / 0.28;
+        list.push([boneMap.get(`shin.${side}`), 1 - f], [boneMap.get(`foot.${side}`), f]);
       }
     } else if (vz > halfLen * 0.28) {
       const f = Math.min(1, (vz - halfLen * 0.28) / (halfLen * 0.72));

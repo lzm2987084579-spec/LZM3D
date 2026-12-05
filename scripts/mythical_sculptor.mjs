@@ -415,8 +415,8 @@ export function sculptChineseLoong() {
   const bellyPts = fullBodyPts.map((p) => [p[0], p[1] - 0.065, p[2] + 0.01]);
   b.addLoftedTube(
     bellyPts,
-    [0.008, 0.035, 0.075, 0.095, 0.098, 0.095, 0.085, 0.07],
-    [0.006, 0.025, 0.045, 0.052, 0.055, 0.052, 0.045, 0.035],
+    [0.008, 0.035, 0.075, 0.095, 0.098, 0.095, 0.075, 0.025],
+    [0.006, 0.025, 0.045, 0.052, 0.055, 0.052, 0.038, 0.015],
     mBelly,
     fullBoneChain,
     10
@@ -535,18 +535,18 @@ export function sculptWesternDragon() {
   // 四肢着地重爪 (Y = 0)
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
-    // 前肢
-    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.18, 0.78, 0.36]);
-    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.26, 0.54, 0.34]);
-    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.25, 0.26, 0.40]);
-    b.addBone(`hand.${side}`, `forearm.${side}`, [sx * 0.25, 0.05, 0.50]);
+    // 前肢（肘关节自然朝向后方 -Z，腕掌向前 +Z 稳踏地面）
+    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.18, 0.78, 0.40]);
+    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.25, 0.56, 0.40]);
+    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.25, 0.29, 0.30]);
+    b.addBone(`hand.${side}`, `forearm.${side}`, [sx * 0.25, 0.05, 0.44]);
 
     b.addLoftedTube(
       [
-        [sx * 0.16, 0.78, 0.36],
-        [sx * 0.26, 0.54, 0.34],
-        [sx * 0.25, 0.26, 0.40],
-        [sx * 0.25, 0.05, 0.50],
+        [sx * 0.16, 0.78, 0.40],
+        [sx * 0.25, 0.56, 0.40],
+        [sx * 0.25, 0.29, 0.30],
+        [sx * 0.25, 0.05, 0.44],
       ],
       [0.12, 0.095, 0.072, 0.08],
       [0.12, 0.095, 0.072, 0.06],
@@ -841,16 +841,16 @@ export function sculptThunderQilin() {
 
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
-    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.14, 0.80, 0.34]);
-    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.16, 0.54, 0.32]);
-    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.16, 0.28, 0.35]);
+    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.14, 0.80, 0.36]);
+    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.16, 0.56, 0.36]);
+    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.16, 0.29, 0.28]);
     b.addBone(`hand.${side}`, `forearm.${side}`, [sx * 0.16, 0.04, 0.38]);
 
     b.addLoftedTube(
       [
-        [sx * 0.13, 0.80, 0.34],
-        [sx * 0.16, 0.54, 0.32],
-        [sx * 0.16, 0.28, 0.35],
+        [sx * 0.13, 0.80, 0.36],
+        [sx * 0.16, 0.56, 0.36],
+        [sx * 0.16, 0.29, 0.28],
         [sx * 0.16, 0.03, 0.39],
       ],
       [0.095, 0.068, 0.048, 0.058],
@@ -989,17 +989,17 @@ export function sculptStormGryphon() {
 
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
-    // 前鹰爪
-    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.15, 0.78, 0.34]);
-    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.18, 0.52, 0.34]);
-    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.18, 0.26, 0.38]);
-    b.addBone(`hand.${side}`, `forearm.${side}`, [sx * 0.18, 0.03, 0.46]);
+    // 前鹰爪（肘关节朝后 -Z，鹰爪向前稳抓地面）
+    b.addBone(`shoulder.${side}`, 'spine.003', [sx * 0.15, 0.78, 0.38]);
+    b.addBone(`upper_arm.${side}`, `shoulder.${side}`, [sx * 0.18, 0.54, 0.38]);
+    b.addBone(`forearm.${side}`, `upper_arm.${side}`, [sx * 0.18, 0.27, 0.30]);
+    b.addBone(`hand.${side}`, `forearm.${side}`, [sx * 0.18, 0.03, 0.42]);
 
     b.addLoftedTube(
       [
-        [sx * 0.14, 0.78, 0.34],
-        [sx * 0.18, 0.52, 0.34],
-        [sx * 0.18, 0.26, 0.38],
+        [sx * 0.14, 0.78, 0.38],
+        [sx * 0.18, 0.54, 0.38],
+        [sx * 0.18, 0.27, 0.30],
       ],
       [0.10, 0.075, 0.048],
       [0.10, 0.075, 0.048],
@@ -1009,9 +1009,9 @@ export function sculptStormGryphon() {
     );
     b.addLoftedTube(
       [
-        [sx * 0.18, 0.28, 0.38],
-        [sx * 0.18, 0.03, 0.46],
-        [sx * 0.18, 0.01, 0.56],
+        [sx * 0.18, 0.28, 0.30],
+        [sx * 0.18, 0.03, 0.42],
+        [sx * 0.18, 0.01, 0.52],
       ],
       [0.046, 0.042, 0.016],
       [0.046, 0.032, 0.014],
