@@ -404,9 +404,19 @@ export function writeCleanRiggedGLB(outPath, meshData, boneDefs, skinIndices, sk
   const normAcc = accessors.length;
   accessors.push({ bufferView: normBv, componentType: 5126, count: vCount, type: 'VEC3' });
 
-  const colBv = appendBuffer(meshData.colors, 34962);
-  const colAcc = accessors.length;
-  accessors.push({ bufferView: colBv, componentType: 5126, count: vCount, type: 'VEC3' });
+  let uvAcc = -1;
+  if (meshData.uvs && meshData.uvs.length === vCount * 2) {
+    const uvBv = appendBuffer(meshData.uvs, 34962);
+    uvAcc = accessors.length;
+    accessors.push({ bufferView: uvBv, componentType: 5126, count: vCount, type: 'VEC2' });
+  }
+
+  let colAcc = -1;
+  if (!meshData.omitVertexColors && meshData.colors && meshData.colors.length === vCount * 3) {
+    const colBv = appendBuffer(meshData.colors, 34962);
+    colAcc = accessors.length;
+    accessors.push({ bufferView: colBv, componentType: 5126, count: vCount, type: 'VEC3' });
+  }
 
   const jntBv = appendBuffer(skinIndices, 34962);
   const jntAcc = accessors.length;
@@ -427,14 +437,17 @@ export function writeCleanRiggedGLB(outPath, meshData, boneDefs, skinIndices, sk
       count: idxArr.length,
       type: 'SCALAR',
     });
+    const primAttrs = {
+      POSITION: posAcc,
+      NORMAL: normAcc,
+      JOINTS_0: jntAcc,
+      WEIGHTS_0: wgtAcc,
+    };
+    if (uvAcc >= 0) primAttrs.TEXCOORD_0 = uvAcc;
+    if (colAcc >= 0) primAttrs.COLOR_0 = colAcc;
+
     primitives.push({
-      attributes: {
-        POSITION: posAcc,
-        NORMAL: normAcc,
-        COLOR_0: colAcc,
-        JOINTS_0: jntAcc,
-        WEIGHTS_0: wgtAcc,
-      },
+      attributes: primAttrs,
       indices: idxAcc,
       material: mIdx,
     });
@@ -542,21 +555,46 @@ export function writeCleanRiggedGLB(outPath, meshData, boneDefs, skinIndices, sk
     }
   }
 
+  let gltfImages = undefined;
+  let gltfSamplers = undefined;
+  let gltfTextures = undefined;
+  if (meshData.embeddedImages && meshData.embeddedImages.length > 0) {
+    gltfSamplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
+    gltfImages = [];
+    gltfTextures = [];
+    for (const img of meshData.embeddedImages) {
+      const imgBv = appendBuffer(img.bytes);
+      const imgIdx = gltfImages.length;
+      gltfImages.push({ bufferView: imgBv, mimeType: img.mimeType || 'image/jpeg' });
+      gltfTextures.push({ sampler: 0, source: imgIdx });
+    }
+  }
+
   const gltfJson = {
     asset: { version: '2.0', generator: 'LZM3D Rigify Clean Compiler v3.0' },
     scene: 0,
     scenes: [{ name: 'Scene', nodes: [0] }],
     nodes: gltfNodes,
     meshes: [{ name: 'CreatureMesh', primitives }],
-    materials: meshData.materials.map((m) => ({
-      name: m.name,
-      doubleSided: true,
-      pbrMetallicRoughness: {
+    materials: meshData.materials.map((m) => {
+      const pbr = {
         baseColorFactor: [m.color[0], m.color[1], m.color[2], 1.0],
         metallicFactor: m.metallic ?? 0.08,
         roughnessFactor: m.roughness ?? 0.62,
-      },
-    })),
+      };
+      if (m.baseColorTexIdx !== undefined) pbr.baseColorTexture = { index: m.baseColorTexIdx, texCoord: 0 };
+      if (m.ormTexIdx !== undefined) pbr.metallicRoughnessTexture = { index: m.ormTexIdx, texCoord: 0 };
+      const matObj = {
+        name: m.name,
+        doubleSided: m.doubleSided ?? true,
+        pbrMetallicRoughness: pbr,
+      };
+      if (m.normalTexIdx !== undefined) matObj.normalTexture = { index: m.normalTexIdx, texCoord: 0, scale: m.normalScale ?? 0.85 };
+      return matObj;
+    }),
+    ...(gltfSamplers ? { samplers: gltfSamplers } : {}),
+    ...(gltfImages ? { images: gltfImages } : {}),
+    ...(gltfTextures ? { textures: gltfTextures } : {}),
     skins: [
       {
         name: 'RigifySkeleton',

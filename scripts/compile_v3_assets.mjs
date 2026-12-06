@@ -169,9 +169,9 @@ for (const job of mythicQuadJobs) {
   );
 }
 
-// ================= 3. 编译东方青龙、丹穴赤凰（空中轻拍双翼巡航，双爪静收不跑脚！）、3/4 伏地玄蛇与涉水鹤 =================
+// ================= 3. 编译丹穴赤凰（空中轻拍双翼巡航，双爪静收不跑脚！）、3/4 伏地玄蛇与涉水鹤（九霄青龙已升级为独立 PBR 贴图盘龙管线 build_textured_loong.mjs） =================
+void sculptChineseLoong;
 const sculptedWaveJobs = [
-  { out: 'ChineseLoong.glb', fn: sculptChineseLoong, profile: 'loong' },
   { out: 'MythicPhoenix.glb', fn: sculptMythicPhoenix, profile: 'avian_flight' },
   { out: 'JadeSerpent.glb', fn: sculptGroundCoiledSnake, profile: 'serpent' },
   { out: 'RosetideWader.glb', fn: sculptStandingFlamingo, profile: 'avian_ground' },

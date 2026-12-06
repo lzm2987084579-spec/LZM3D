@@ -279,6 +279,31 @@ function makeProp70Double(name: string, typeStr: string, subType: string, flags:
   return N('P', [P.S(name), P.S(typeStr), P.S(subType), P.S(flags), P.D(val)]);
 }
 
+function extractTextureJpegBytes(tex: THREE.Texture | null | undefined): Uint8Array | null {
+  if (!tex || !tex.image || typeof document === 'undefined') return null;
+  try {
+    const img = tex.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number };
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    if (w <= 0 || h <= 0) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(tex.image as CanvasImageSource, 0, 0, w, h);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.90);
+    const base64 = dataUrl.split(',')[1];
+    if (!base64) return null;
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 将 Three.js 模型与指定动作编译为干净标准的 FBX 7.4 Binary
  */
@@ -318,6 +343,8 @@ export function exportClipToFBXBinary(
   let nodeAttrCount = 0;
   let geomCount = 0;
   let matCount = 0;
+  let texCount = 0;
+  let videoCount = 0;
   let deformerCount = 0;
   let poseCount = 0;
   let animStackCount = 0;
@@ -464,27 +491,37 @@ export function exportClipToFBXBinary(
     const combinedVertsCm: number[] = [];
     const combinedPolyIndices: number[] = [];
     const combinedNormals: number[] = [];
+    const combinedUVs: number[] = [];
+    let hasAnyUV = false;
     const combinedMatPerTri: number[] = [];
     const boneWeightsPerGlobalBone: Array<{ idxs: number[]; wgts: number[] }> = bones.map(() => ({
       idxs: [],
       wgts: [],
     }));
 
-    const uniqueMaterials: Array<{ name: string; color: THREE.Color }> = [];
+    const uniqueMaterials: Array<{
+      name: string;
+      color: THREE.Color;
+      diffuseMap?: THREE.Texture | null;
+      normalMap?: THREE.Texture | null;
+    }> = [];
     const matKeyToSlot = new Map<string, number>();
 
     const registerMaterial = (mat: THREE.Material | undefined, fallbackIdx: number): number => {
-      const col =
-        mat && 'color' in mat && (mat as THREE.MeshStandardMaterial).color
-          ? (mat as THREE.MeshStandardMaterial).color.clone()
-          : new THREE.Color(0.82, 0.82, 0.82);
-      // 将线性颜色转换为 sRGB 以便在 Blender 实体视图获得明亮饱和色彩
+      const stdMat = mat as THREE.MeshStandardMaterial | undefined;
+      const col = stdMat?.color ? stdMat.color.clone() : new THREE.Color(0.82, 0.82, 0.82);
       const srgb = col.clone().convertLinearToSRGB();
-      const key = `${srgb.r.toFixed(3)}_${srgb.g.toFixed(3)}_${srgb.b.toFixed(3)}`;
+      const mapUuid = stdMat?.map ? stdMat.map.uuid : 'nomap';
+      const key = `${srgb.r.toFixed(3)}_${srgb.g.toFixed(3)}_${srgb.b.toFixed(3)}_${mapUuid}`;
       if (matKeyToSlot.has(key)) return matKeyToSlot.get(key)!;
       const slot = uniqueMaterials.length;
       const cleanMatName = (mat?.name || `Mat_${fallbackIdx}`).replace(/[^\w\-]/g, '_');
-      uniqueMaterials.push({ name: `${cleanMatName}_${slot}`, color: srgb });
+      uniqueMaterials.push({
+        name: `${cleanMatName}_${slot}`,
+        color: srgb,
+        diffuseMap: stdMat?.map ?? null,
+        normalMap: stdMat?.normalMap ?? null,
+      });
       matKeyToSlot.set(key, slot);
       return slot;
     };
@@ -504,6 +541,8 @@ export function exportClipToFBXBinary(
       if (!posAttr || posAttr.count === 0) continue;
 
       const normAttr = geom.getAttribute('normal');
+      const uvAttr = geom.getAttribute('uv');
+      if (uvAttr) hasAnyUV = true;
       const skinIdxAttr = geom.getAttribute('skinIndex');
       const skinWgtAttr = geom.getAttribute('skinWeight');
       const indexAttr = geom.getIndex();
@@ -569,12 +608,22 @@ export function exportClipToFBXBinary(
         }
         combinedMatPerTri.push(matSlot);
 
+        const triMat = uniqueMaterials[matSlot];
+        const flipUvY = !!(triMat?.diffuseMap && triMat.diffuseMap.flipY === false);
+
         for (const vi of [i0, i1, i2]) {
           if (normAttr) {
             nTmp.set(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi)).applyMatrix3(normMat).normalize();
             combinedNormals.push(nTmp.x, nTmp.y, nTmp.z);
           } else {
             combinedNormals.push(0, 1, 0);
+          }
+          if (uvAttr) {
+            const uVal = uvAttr.getX(vi);
+            const vVal = flipUvY ? 1.0 - uvAttr.getY(vi) : uvAttr.getY(vi);
+            combinedUVs.push(uVal, vVal);
+          } else {
+            combinedUVs.push(0, 0);
           }
         }
       }
@@ -584,35 +633,101 @@ export function exportClipToFBXBinary(
 
     const geomId = allocId();
     geomCount++;
-    objectsChildren.push(
-      N('Geometry', [P.L(geomId), P.ObjName(`${safeBaseName}_Geom`, 'Geometry'), P.S('Mesh')], [
-        N('GeometryVersion', [P.I(124)]),
-        N('Vertices', [P.d(combinedVertsCm)]),
-        N('PolygonVertexIndex', [P.i(combinedPolyIndices)]),
-        N('LayerElementNormal', [P.I(0)], [
+    const layerElementsList: FBXNode[] = [
+      N('Version', [P.I(100)]),
+      N('LayerElement', [], [N('Type', [P.S('LayerElementNormal')]), N('TypedIndex', [P.I(0)])]),
+    ];
+    if (hasAnyUV) {
+      layerElementsList.push(N('LayerElement', [], [N('Type', [P.S('LayerElementUV')]), N('TypedIndex', [P.I(0)])]));
+    }
+    layerElementsList.push(N('LayerElement', [], [N('Type', [P.S('LayerElementMaterial')]), N('TypedIndex', [P.I(0)])]));
+
+    const geomChildren: FBXNode[] = [
+      N('GeometryVersion', [P.I(124)]),
+      N('Vertices', [P.d(combinedVertsCm)]),
+      N('PolygonVertexIndex', [P.i(combinedPolyIndices)]),
+      N('LayerElementNormal', [P.I(0)], [
+        N('Version', [P.I(101)]),
+        N('Name', [P.S('')]),
+        N('MappingInformationType', [P.S('ByPolygonVertex')]),
+        N('ReferenceInformationType', [P.S('Direct')]),
+        N('Normals', [P.d(combinedNormals)]),
+      ]),
+    ];
+    if (hasAnyUV) {
+      geomChildren.push(
+        N('LayerElementUV', [P.I(0)], [
           N('Version', [P.I(101)]),
-          N('Name', [P.S('')]),
+          N('Name', [P.S('UVMap')]),
           N('MappingInformationType', [P.S('ByPolygonVertex')]),
           N('ReferenceInformationType', [P.S('Direct')]),
-          N('Normals', [P.d(combinedNormals)]),
-        ]),
-        N('LayerElementMaterial', [P.I(0)], [
-          N('Version', [P.I(101)]),
-          N('Name', [P.S('')]),
-          N('MappingInformationType', [P.S(uniqueMaterials.length > 1 ? 'ByPolygon' : 'AllSame')]),
-          N('ReferenceInformationType', [P.S('IndexToDirect')]),
-          N('Materials', [P.i(uniqueMaterials.length > 1 ? combinedMatPerTri : [0])]),
-        ]),
-        N('Layer', [P.I(0)], [
-          N('Version', [P.I(100)]),
-          N('LayerElement', [], [N('Type', [P.S('LayerElementNormal')]), N('TypedIndex', [P.I(0)])]),
-          N('LayerElement', [], [N('Type', [P.S('LayerElementMaterial')]), N('TypedIndex', [P.I(0)])]),
-        ]),
-      ])
+          N('UV', [P.d(combinedUVs)]),
+        ])
+      );
+    }
+    geomChildren.push(
+      N('LayerElementMaterial', [P.I(0)], [
+        N('Version', [P.I(101)]),
+        N('Name', [P.S('')]),
+        N('MappingInformationType', [P.S(uniqueMaterials.length > 1 ? 'ByPolygon' : 'AllSame')]),
+        N('ReferenceInformationType', [P.S('IndexToDirect')]),
+        N('Materials', [P.i(uniqueMaterials.length > 1 ? combinedMatPerTri : [0])]),
+      ]),
+      N('Layer', [P.I(0)], layerElementsList)
+    );
+
+    objectsChildren.push(
+      N('Geometry', [P.L(geomId), P.ObjName(`${safeBaseName}_Geom`, 'Geometry'), P.S('Mesh')], geomChildren)
     );
     connectOO(geomId, meshModelId);
 
-    // 连接所有材质节点至该单一 Mesh
+    // 连接所有材质节点（若材质含贴图，自动内嵌二进制 Video + Texture 节点，Blender / UE5 / Unity 导入即自动挂接高清贴图！）
+    const emitEmbeddedFBXTexture = (tex: THREE.Texture, matId: bigint, propSlot: string, suffix: string) => {
+      const jpgBytes = extractTextureJpegBytes(tex);
+      if (!jpgBytes) return;
+
+      const fileName = `${safeBaseName}_${suffix}.jpg`;
+      const videoId = allocId();
+      videoCount++;
+      objectsChildren.push(
+        N('Video', [P.L(videoId), P.ObjName(fileName, 'Video'), P.S('Clip')], [
+          N('Type', [P.S('Clip')]),
+          N('Properties70', [], [
+            N('P', [P.S('Path'), P.S('KString'), P.S('XRefUrl'), P.S(''), P.S(fileName)]),
+          ]),
+          N('UseMipMap', [P.I(0)]),
+          N('Filename', [P.S(fileName)]),
+          N('RelativeFilename', [P.S(fileName)]),
+          N('Content', [P.R(jpgBytes)]),
+        ])
+      );
+
+      const texObjName = `${safeBaseName}_${suffix}_Tex`;
+      const texId = allocId();
+      texCount++;
+      objectsChildren.push(
+        N('Texture', [P.L(texId), P.ObjName(texObjName, 'Texture'), P.S('')], [
+          N('Type', [P.S('TextureVideoClip')]),
+          N('Version', [P.I(202)]),
+          N('TextureName', [P.ObjName(texObjName, 'Texture')]),
+          N('Media', [P.ObjName(fileName, 'Video')]),
+          N('FileName', [P.S(fileName)]),
+          N('RelativeFilename', [P.S(fileName)]),
+          N('ModelUVTranslation', [P.D(0), P.D(0)]),
+          N('ModelUVScaling', [P.D(1), P.D(1)]),
+          N('Texture_Alpha_Source', [P.S('None')]),
+          N('Cropping', [P.I(0), P.I(0), P.I(0), P.I(0)]),
+          N('Properties70', [], [
+            makeProp70Int('UseMaterial', 'bool', '', '', 1),
+            N('P', [P.S('UVSet'), P.S('KString'), P.S(''), P.S(''), P.S('UVMap')]),
+          ]),
+        ])
+      );
+
+      connectOO(videoId, texId);
+      connectOP(texId, matId, propSlot);
+    };
+
     for (const uMat of uniqueMaterials) {
       const matId = allocId();
       matCount++;
@@ -628,6 +743,13 @@ export function exportClipToFBXBinary(
         ])
       );
       connectOO(matId, meshModelId);
+
+      if (uMat.diffuseMap) {
+        emitEmbeddedFBXTexture(uMat.diffuseMap, matId, 'DiffuseColor', 'BaseColor');
+      }
+      if (uMat.normalMap) {
+        emitEmbeddedFBXTexture(uMat.normalMap, matId, 'NormalMap', 'Normal');
+      }
     }
 
     // 构建无缩放污染的纯净 Skin Deformer 与骨骼 Cluster（Mesh 位于恒等世界矩阵，Transform = Identity，TransformLink = boneBindWorldMatCm！）
@@ -926,6 +1048,8 @@ export function exportClipToFBXBinary(
   if (nodeAttrCount > 0) defNodes.push(N('ObjectType', [P.S('NodeAttribute')], [N('Count', [P.I(nodeAttrCount)])]));
   if (geomCount > 0) defNodes.push(N('ObjectType', [P.S('Geometry')], [N('Count', [P.I(geomCount)])]));
   if (matCount > 0) defNodes.push(N('ObjectType', [P.S('Material')], [N('Count', [P.I(matCount)])]));
+  if (texCount > 0) defNodes.push(N('ObjectType', [P.S('Texture')], [N('Count', [P.I(texCount)])]));
+  if (videoCount > 0) defNodes.push(N('ObjectType', [P.S('Video')], [N('Count', [P.I(videoCount)])]));
   if (deformerCount > 0) defNodes.push(N('ObjectType', [P.S('Deformer')], [N('Count', [P.I(deformerCount)])]));
   if (poseCount > 0) defNodes.push(N('ObjectType', [P.S('Pose')], [N('Count', [P.I(poseCount)])]));
   if (animStackCount > 0) defNodes.push(N('ObjectType', [P.S('AnimationStack')], [N('Count', [P.I(animStackCount)])]));
@@ -940,6 +1064,8 @@ export function exportClipToFBXBinary(
     nodeAttrCount +
     geomCount +
     matCount +
+    texCount +
+    videoCount +
     deformerCount +
     poseCount +
     animStackCount +
