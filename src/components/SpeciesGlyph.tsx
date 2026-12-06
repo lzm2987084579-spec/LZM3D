@@ -69,6 +69,14 @@ export const SpeciesGlyph: React.FC<SpeciesGlyphProps> = ({
       );
     }
     if (category === 'predator') {
+      if (animalId === 'ironboar') {
+        return (
+          <>
+            <path d="M11 25C9 19 13 15 16 18M37 25C39 19 35 15 32 18" stroke={accent} strokeWidth="2.3" strokeLinecap="round" />
+            <path d="M15 15L24 11L33 15L34 28L28 36H20L14 28L15 15Z" fill={`${accent}28`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+          </>
+        );
+      }
       return (
         <>
           <path d="M14 12L19 19L24 17L29 19L34 12L33 26L24 37L15 26L14 12Z" fill={`${accent}26`} stroke={accent} strokeWidth="2" strokeLinejoin="round" />

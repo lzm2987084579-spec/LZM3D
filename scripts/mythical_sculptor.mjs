@@ -701,20 +701,20 @@ export function sculptMythicPhoenix() {
 
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
-    // 完整可动黄金凤爪双腿
-    b.addBone(`thigh.${side}`, 'spine', [sx * 0.11, 0.60, -0.06]);
-    b.addBone(`shin.${side}`, `thigh.${side}`, [sx * 0.12, 0.32, -0.12]);
-    b.addBone(`foot.${side}`, `shin.${side}`, [sx * 0.12, 0.04, 0.02]);
+    // 收拢于凤腹之下的黄金凤爪双腿（空中悬翔时优雅收拢，绝不在空中乱跑！）
+    b.addBone(`thigh.${side}`, 'spine', [sx * 0.085, 0.62, -0.06]);
+    b.addBone(`shin.${side}`, `thigh.${side}`, [sx * 0.085, 0.52, -0.14]);
+    b.addBone(`foot.${side}`, `shin.${side}`, [sx * 0.085, 0.45, -0.06]);
 
     b.addLoftedTube(
       [
-        [sx * 0.10, 0.60, -0.06],
-        [sx * 0.12, 0.32, -0.12],
-        [sx * 0.12, 0.04, 0.02],
-        [sx * 0.12, 0.02, 0.14],
+        [sx * 0.08, 0.63, -0.06],
+        [sx * 0.085, 0.52, -0.14],
+        [sx * 0.085, 0.45, -0.06],
+        [sx * 0.085, 0.43, 0.03],
       ],
-      [0.055, 0.032, 0.024, 0.014],
-      [0.055, 0.032, 0.024, 0.012],
+      [0.042, 0.026, 0.020, 0.010],
+      [0.042, 0.026, 0.020, 0.010],
       mGold,
       [`thigh.${side}`, `shin.${side}`, `foot.${side}`],
       8
@@ -804,12 +804,8 @@ export function sculptMythicPhoenix() {
     b.addWingMembraneQuadStrip(pts, ptsLow, ox === 0 ? mGold : mPlume, tailNames, 0.012);
   }
 
-  return b.finalize(true);
+  return b.finalize(false);
 }
-
-/**
- * 4. 紫电瑞麟 (东方瑞兽麒麟 Thunder Qilin)
- */
 export function sculptThunderQilin() {
   const b = new CreatureSculptBuilder();
   const mIndigo = b.addMaterial('QilinScale', [0.24, 0.18, 0.56], 0.38, 0.28);

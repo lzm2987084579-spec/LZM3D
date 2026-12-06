@@ -667,7 +667,7 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const targetSpan = 1.92;
+        const targetSpan = 1.80;
         const normScale = targetSpan / maxDim;
 
         const wrapper = new THREE.Group();
@@ -705,9 +705,9 @@ export const AnimalViewport = forwardRef<ViewportHandle, AnimalViewportProps>((p
 
         const visualHeight = Math.max(0.75, size.y * normScale);
         const baseFloorY = isFloatingSpecies ? 0.35 : 0.0;
-        const targetY = baseFloorY + visualHeight * 0.44;
+        const targetY = baseFloorY + visualHeight * 0.52;
         defaultTargetRef.current.set(0, targetY, 0);
-        defaultCamPosRef.current.set(3.35, targetY + 0.95, 4.25);
+        defaultCamPosRef.current.set(3.68, targetY + 1.05, 4.68);
 
         if (cameraRef.current && controlsRef.current) {
           cameraRef.current.position.copy(defaultCamPosRef.current);

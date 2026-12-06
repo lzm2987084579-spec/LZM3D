@@ -111,9 +111,9 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     file: './models/v3/MythicPhoenix.glb',
     accent: '#ea580c',
     badge: '神话瑞禽',
-    isFloating: false,
+    isFloating: true,
     tags: ['凤凰', '火凤', '朱雀', '神鸟', '神话', 'phoenix'],
-    description: '三羽金冠与五节流火长翎尾骨架，配备完整可动双腿凤爪，涵盖利喙迅啄、腾空双爪抓击、双翼神火冲击与原地敛翼瘫伏。',
+    description: '三羽金冠与五节流火长翎尾悬翔骨架，巡航轻扇双翼、疾飞强振滑翔（双凤爪全程贴腹静收不空跑），含凌空疾啄、俯冲双爪扑抓与折翼坠落。',
   },
   {
     id: 'qilin',
@@ -141,7 +141,20 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     description: '金喙鹰首、圣白双翼与雄狮四足融合骨架，支持四肢交叉疾奔、振翼腾跃跑与双鹰爪腾空猛扑。',
   },
 
-  // ================= 二、荒野掠食兽 (4 — 全部独创命名) =================
+  // ================= 二、荒野掠食兽 (5 — 自研原创折面模型 + 实采标准动作) =================
+  {
+    id: 'ironboar',
+    nameZh: '裂牙狂猪',
+    nameEn: 'Ironhide Tuskboar',
+    category: 'predator',
+    rigType: 'Rigify Boar · 32 Bones',
+    file: './models/v3/IronBoar.glb',
+    accent: '#92400e',
+    badge: '原创模型·实采攻',
+    isFloating: false,
+    tags: ['野猪', '狂猪', '山猪', '獠牙', '四足', 'boar', 'tuskboar', 'pig'],
+    description: '全新自研原创硬派折面装甲野猪模型（上翘象牙白双獠牙、黑曜背鬃脊与偶蹄），无损直出商业实采迈步蓄力猛冲挑顶、人立扬双蹄重踏与退步受击硬直。',
+  },
   {
     id: 'frostwolf',
     nameZh: '凛霜苍狼',
@@ -150,10 +163,10 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     rigType: 'Rigify Canid · 40 Bones',
     file: './models/v3/FrostfangWolf.glb',
     accent: '#64748b',
-    badge: '双跑姿精调',
+    badge: '原创折面模型',
     isFloating: false,
     tags: ['狼', '苍狼', '冰原狼', '四足', 'wolf', 'lupine'],
-    description: '大腿骨骼居中校准、含独立双耳与 6 节顺滑狼尾骨骼，配备对角交叉跑、同侧跃跑、双前爪腾空猛扑与失力瘫趴。',
+    description: '全新自研原创冰原银灰折面巨狼模型（立体颈鬃领、双色狼耳与八节蓬松狼尾），绑定标准 FBX 原速步态、对角小跑、人立重踏与扑咬。',
   },
   {
     id: 'emberfox',
@@ -165,7 +178,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#f97316',
     isFloating: false,
     tags: ['狐', '灵狐', '火狐', 'fox', 'vulpine'],
-    description: '轻盈犬科 Rigify 清洁骨架（含双耳与 6 节蓬松大尾骨），支持敏捷交叉跑、腾跃跑与双爪扑咬。',
+    description: '全新自研原创赤橙白腹折面灵狐模型（黑袜细腿与雪白尾尖蓬松狐尾），绑定标准 FBX 原速步态、对角交叉跑与扑击。',
   },
   {
     id: 'galehound',
@@ -177,7 +190,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#0284c7',
     isFloating: false,
     tags: ['猎犬', '战犬', '雪橇犬', '狗', 'hound', 'dog'],
-    description: '高通用性大型猎犬代表资产（已精简同构型重复犬种），完整覆盖双跑姿、三段爆发扑咬与瘫趴死亡。',
+    description: '全新自研原创深蓝雪白面罩折面猎犬模型（上卷镰刀犬尾），完整搭载标准 FBX 原速行走、双跑姿、三段实战扑咬与失力瘫趴。',
   },
   {
     id: 'nightrat',
@@ -192,7 +205,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     description: '配备双圆耳与 6 节细长鼠尾的啮齿兽清洁骨架，消除全部冗余控制器连线。',
   },
 
-  // ================= 三、山林有蹄兽 (5 — 严格同类去重) =================
+  // ================= 三、山林有蹄兽 (5 — 全系自研原创折面模型 + 标准 FBX 动作) =================
   {
     id: 'crownhart',
     nameZh: '金冕皇鹿',
@@ -201,10 +214,10 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     rigType: 'Rigify Cervid · 33 Bones',
     file: './models/v3/CrownHart.glb',
     accent: '#b45309',
-    badge: '旗舰代表',
+    badge: '原创十叉金角',
     isFloating: false,
     tags: ['鹿', '皇鹿', '麋鹿', 'stag', 'hart', 'deer'],
-    description: '鹿科唯一精选代表，升级为 6 节顺滑尾骨与居中后腿轴心，含四肢交叉跑、腾跃跑、扬蹄雷霆践踏与冲角顶击。',
+    description: '全新自研原创十叉黄金鹿角折面皇鹿模型（栗棕背毛与暖白胸腹），搭载标准 FBX 原速步态、人立双蹄重踏、冲角顶击与双后蹄飞踹。',
   },
   {
     id: 'suncharger',
@@ -216,7 +229,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#9a3412',
     isFloating: false,
     tags: ['马', '烈驹', '骏马', '坐骑', 'horse', 'charger'],
-    description: '马科唯一精选代表（已去除同模异色重复马匹），含 6 节马尾骨骼、标准对角快步跑、跃跑、扬前蹄践踏与双后蹄猛踹。',
+    description: '全新自研原创赤铜战马折面模型（额心白星、立体黑鬃与垂地长尾），搭载标准 FBX 原速快步、跃跑、人立扬前蹄重踏与后蹄猛踹。',
   },
   {
     id: 'irontaurus',
@@ -228,7 +241,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#b91c1c',
     isFloating: false,
     tags: ['牛', '公牛', '巨牛', 'bull', 'taurus'],
-    description: '牛科唯一精选代表（已去除重复家牛），重装肩颈爆发力调校，含狂飙冲顶、扬蹄重踏与双后蹄蹬击。',
+    description: '全新自研原创暗红重装巨牛模型（雄浑肩峰、前弯象牙巨角与纯金鼻环），搭载标准 FBX 迈步蓄力狂飙冲顶、扬蹄重踏与双后蹄蹬击。',
   },
   {
     id: 'cloudcamelid',
@@ -240,7 +253,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#ca8a04',
     isFloating: false,
     tags: ['羊驼', '绒驼', '骆驼科', 'alpaca', 'camelid'],
-    description: '长颈四足有蹄代表，多段修长颈骨配合 6 节尾骨，步态富有弹性韵律。',
+    description: '全新自研原创金绒云朵羊驼折面模型（蓬松额顶绒帽与修长绒颈），搭载标准 FBX 原速弹性步态与实战动作。',
   },
   {
     id: 'cragburro',
@@ -252,7 +265,7 @@ export const ANIMAL_CATALOG: AnimalEntry[] = [
     accent: '#57534e',
     isFloating: false,
     tags: ['驴', '驮兽', '山地兽', 'donkey', 'burro'],
-    description: '保留独立长耳摆动骨骼的山地驮兽模型，四蹄稳健接地。',
+    description: '全新自研原创岩灰白腹山地驮兽模型（标志性修长双耳与直立黑鬃），搭载标准 FBX 原速稳健步态与后蹄蹬击。',
   },
 
   // ================= 四、太古与爬行界 (7 — 全接地零悬空) =================

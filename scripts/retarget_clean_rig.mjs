@@ -955,34 +955,45 @@ export function compileRetargetedRigifyGLB(srcGlbPath, options = {}) {
 
   const outClips = [];
 
-  // 1 & 2: 待机动作
-  outClips.push(sampleSmoothLoopClip(rawIdle1, 'Idle_Calm', Math.min(2.8, Math.max(1.4, rawIdle1.duration))));
-  if (rawIdle2 !== rawIdle1) {
-    outClips.push(sampleSmoothLoopClip(rawIdle2, 'Idle_Alert', Math.min(3.0, Math.max(1.6, rawIdle2.duration))));
-  }
+  // 针对金甲破风蜂（蜜蜂/胡蜂）：提取六足左右完全对称静止垂收姿态，彻底消除原 Wasp_Flying 中六足左右交替空跑与身体横摆！
+  const stabilizeHornetLegs = (mats) => {
+    if (!isHornet) return mats;
+    const neutralA = computeCleanWorldFrames(rawIdle1, 0);
+    const neutralB = computeCleanWorldFrames(rawIdle1, rawIdle1.duration * 0.5);
+    const thoraxIdx = fallbackCleanRoot;
+    const curThorax = mats[thoraxIdx];
+    const avgThoraxInv = lerpMatrix4(neutralA[thoraxIdx], neutralB[thoraxIdx], 0.5).invert();
 
-  // 3, 4, 5: 行走 + 【疾跑一：四肢交叉跑】 + 【疾跑二：同侧腾跃跑】
+    return mats.map((m, idx) => {
+      if (!/Leg/i.test(cleanBoneDefs[idx].name)) return m;
+      const avgLegW = lerpMatrix4(neutralA[idx], neutralB[idx], 0.5);
+      const relStill = new THREE.Matrix4().multiplyMatrices(avgThoraxInv, avgLegW);
+      return new THREE.Matrix4().multiplyMatrices(curThorax, relStill);
+    });
+  };
+
   if (isHornet) {
-    // 金甲破风蜂：高帧率振翅悬停、巡航、交叉折线疾掠与破空突进
-    const buildHornetFlightClip = (name, dur, wingCycles, dartX, dartY, pitchTilt) => {
+    // 金甲破风蜂专属悬飞组：零左右摇摆 (dX === 0, roll === 0)，六足对称安静收拢，仅双翅高频对称扇动 + 蜂腹呼吸！
+    const buildSteadyHornetClip = (name, dur, wingCycles, bobY, pitchTilt, surgeZ = 0) => {
       const steps = 33;
       const frames = [];
+      const center = cleanBoneDefs[fallbackCleanRoot].bindWorldPos;
+      const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchTilt, 0, 0));
+
       for (let s = 0; s < steps; s++) {
         const u = s === steps - 1 ? 0 : s / (steps - 1);
         const p = u * Math.PI * 2;
-        const base = computeCleanWorldFrames(rawIdle1, ((u * wingCycles) % 1.0) * rawIdle1.duration);
-        const dx = Math.sin(p) * dartX;
-        const dy = Math.sin(p * 2) * dartY;
-        const tiltQ = new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(pitchTilt, Math.cos(p) * (dartX * 1.4), -Math.sin(p) * (dartX * 1.8))
+        const rawF = stabilizeHornetLegs(
+          computeCleanWorldFrames(rawIdle1, ((u * wingCycles) % 1.0) * rawIdle1.duration)
         );
-        const center = cleanBoneDefs[fallbackCleanRoot].bindWorldPos;
-        const fMats = base.map((m) => {
+        const dy = Math.sin(p) * bobY;
+        const dz = Math.sin(p) * surgeZ;
+        const fMats = rawF.map((m) => {
           const pV = new THREE.Vector3(), qV = new THREE.Quaternion(), sV = new THREE.Vector3();
           m.decompose(pV, qV, sV);
           pV.sub(center).applyQuaternion(tiltQ).add(center);
-          pV.x += dx;
           pV.y += dy;
+          pV.z += dz;
           qV.premultiply(tiltQ).normalize();
           return new THREE.Matrix4().compose(pV, qV, unitScale);
         });
@@ -991,79 +1002,75 @@ export function compileRetargetedRigifyGLB(srcGlbPath, options = {}) {
       return bakeWorldFramesToClip(name, dur, frames);
     };
 
-    outClips.push(buildHornetFlightClip('Walk_Standard', 1.15, 2, 0.03, 0.025, 0.12));
-    outClips.push(buildHornetFlightClip('Run_Cross', 0.68, 3, 0.11, 0.035, 0.28));
-    outClips.push(buildHornetFlightClip('Run_Bound', 0.64, 3, 0.0, 0.075, 0.34));
-  } else if (isBipedDino) {
-    // 双足霸王龙 / 迅猛龙：原生交替狂奔 + 双后肢同相跃跑
-    outClips.push(sampleSmoothLoopClip(rawWalk || rawIdle1, 'Walk_Standard', Math.min(1.45, (rawWalk || rawIdle1).duration)));
-    const dinoRun = rawRun || rawWalk || rawIdle1;
-    outClips.push(sampleSmoothLoopClip(dinoRun, 'Run_Cross', Math.max(0.68, Math.min(0.88, dinoRun.duration))));
-    outClips.push(
-      synthesizePhaseAlignedGaitClip(
-        dinoRun,
-        'Run_Bound',
-        0.74,
-        { BL: 0.28, BR: 0.32, FL: 0.28, FR: 0.32 },
-        { torsoBobAmp: 0.055, torsoBobFreq: 1, lockGround: false }
-      )
-    );
-  } else if (!rawWalk && rawJump) {
-    // 碧渊鸣蛙（原文件无 Walk/Run，仅有 Frog_Jump）：由真实蛙腿轨迹相位分解出四拍交替爬行、对角疾行与双腿齐蹬弹射跃跑！
-    outClips.push(
-      synthesizePhaseAlignedGaitClip(
-        rawJump,
-        'Walk_Standard',
-        1.15,
-        { FL: 0.0, BR: 0.25, FR: 0.5, BL: 0.75 },
-        { torsoBobAmp: 0.012, torsoBobFreq: 2, attenLimbRot: 0.58, lockGround: true }
-      )
-    );
-    outClips.push(
-      synthesizePhaseAlignedGaitClip(
-        rawJump,
-        'Run_Cross',
-        0.68,
-        { FL: 0.25, BR: 0.25, FR: 0.75, BL: 0.75 },
-        { torsoBobAmp: 0.024, torsoBobFreq: 2, attenLimbRot: 0.78, lockGround: true }
-      )
-    );
-    outClips.push(sampleSmoothLoopClip(rawJump, 'Run_Bound', 0.76));
-  } else if (cleanBoneDefs.some((cb) => /^MidFrontFoot/i.test(cb.name))) {
-    // 幽冥八目蛛：8 足真实交替步态 vs 8 足成对腾跃冲刺
-    const spWalk = rawWalk || rawIdle1;
-    outClips.push(sampleSmoothLoopClip(spWalk, 'Walk_Standard', Math.max(0.85, spWalk.duration)));
-    outClips.push(sampleSmoothLoopClip(spWalk, 'Run_Cross', 0.56));
-    outClips.push(
-      synthesizePhaseAlignedGaitClip(
-        rawJump || spWalk,
-        'Run_Bound',
-        0.64,
-        { FL: 0.25, FR: 0.25, MFL: 0.30, MFR: 0.30, MBL: 0.72, MBR: 0.72, BL: 0.78, BR: 0.78 },
-        { torsoBobAmp: 0.038, torsoBobFreq: 1, attenLimbRot: 0.85, lockGround: false }
-      )
-    );
+    outClips.push(buildSteadyHornetClip('Idle_Calm', 1.25, 1, 0.012, 0.0));
+    outClips.push(buildSteadyHornetClip('Walk_Standard', 1.15, 1, 0.014, 0.10));
+    outClips.push(buildSteadyHornetClip('Run_Cross', 0.68, 2, 0.018, 0.22));
+    outClips.push(buildSteadyHornetClip('Run_Bound', 0.76, 2, 0.032, 0.26, 0.04));
   } else {
-    // 所有四足哺乳掠食兽、有蹄兽与四足恐龙（Wolf/Fox/Husky/Rat/Stag/Horse/Bull/Alpaca/Donkey/Triceratops/Stego/Apato）：
-    // 原生 Gallop/Run 经实测均为同侧跃跑 (Bound)！
-    // 因此：
-    // - Walk_Standard：采用平滑闭合的原生四拍真实行走（调优超慢恐龙步速至灵动区间）
-    // - Run_Cross（四肢交叉跑）：从高抬腿奔跑剪辑提取单腿相对运动，严格锁定对角同相 (FL+BR @ 0.25, FR+BL @ 0.75)！
-    // - Run_Bound（同侧腾跃跑）：保留 100% 原汁原味的原生跃跑 (Gallop/Run)！
-    const wClip = rawWalk || rawIdle1;
-    outClips.push(sampleSmoothLoopClip(wClip, 'Walk_Standard', Math.min(1.55, Math.max(0.95, wClip.duration))));
+    // 1 & 2: 原生真实待机（1:1 帧率原汁原味）
+    outClips.push(sampleSmoothLoopClip(rawIdle1, 'Idle_Calm', rawIdle1.duration));
+    if (rawIdle2 !== rawIdle1) {
+      outClips.push(sampleSmoothLoopClip(rawIdle2, 'Idle_Alert', rawIdle2.duration));
+    }
 
-    const rClip = rawRun || wClip;
-    outClips.push(
-      synthesizePhaseAlignedGaitClip(
-        rClip,
-        'Run_Cross',
-        Math.max(0.62, Math.min(0.76, rClip.duration * 1.05)),
-        { FL: 0.25, BR: 0.25, FR: 0.75, BL: 0.75 },
-        { torsoBobAmp: 0.026, torsoBobFreq: 2, attenLimbRot: 0.92, lockGround: true }
-      )
-    );
-    outClips.push(sampleSmoothLoopClip(rClip, 'Run_Bound', Math.max(0.60, Math.min(0.82, rClip.duration))));
+    if (isBipedDino) {
+      // 双足霸王龙 / 迅猛龙：1:1 原生行走 + 原生交替狂奔 + 双后肢同相跃跑
+      const wClip = rawWalk || rawIdle1;
+      const dinoRun = rawRun || wClip;
+      outClips.push(sampleSmoothLoopClip(wClip, 'Walk_Standard', wClip.duration));
+      outClips.push(sampleSmoothLoopClip(dinoRun, 'Run_Cross', dinoRun.duration));
+      outClips.push(
+        synthesizePhaseAlignedGaitClip(
+          dinoRun,
+          'Run_Bound',
+          0.76,
+          { BL: 0.28, BR: 0.30, FL: 0.28, FR: 0.30 },
+          { torsoBobAmp: 0.048, torsoBobFreq: 1, lockGround: false }
+        )
+      );
+    } else if (!rawWalk && rawJump) {
+      // 碧渊鸣蛙
+      outClips.push(
+        synthesizePhaseAlignedGaitClip(
+          rawJump,
+          'Walk_Standard',
+          1.15,
+          { FL: 0.0, BR: 0.25, FR: 0.5, BL: 0.75 },
+          { torsoBobAmp: 0.012, torsoBobFreq: 2, attenLimbRot: 0.55, lockGround: true }
+        )
+      );
+      outClips.push(
+        synthesizePhaseAlignedGaitClip(
+          rawJump,
+          'Run_Cross',
+          0.68,
+          { FL: 0.25, BR: 0.25, FR: 0.75, BL: 0.75 },
+          { torsoBobAmp: 0.022, torsoBobFreq: 2, attenLimbRot: 0.75, lockGround: true }
+        )
+      );
+      outClips.push(sampleSmoothLoopClip(rawJump, 'Run_Bound', rawJump.duration));
+    } else if (cleanBoneDefs.some((cb) => /^MidFrontFoot/i.test(cb.name))) {
+      // 幽冥八目蛛：8 足真实交替步态 vs 8 足腾跃
+      const spWalk = rawWalk || rawIdle1;
+      outClips.push(sampleSmoothLoopClip(spWalk, 'Walk_Standard', spWalk.duration));
+      outClips.push(sampleSmoothLoopClip(spWalk, 'Run_Cross', Math.max(0.54, spWalk.duration * 0.68)));
+      outClips.push(sampleSmoothLoopClip(rawJump || spWalk, 'Run_Bound', (rawJump || spWalk).duration));
+    } else {
+      // 四足恐龙与啮齿类：1:1 原生 Walk + 基于平稳 Walk 对角锁相合成的教科书级交叉小跑 Run_Cross + 1:1 原生跃跑 Run_Bound！
+      const wClip = rawWalk || rawIdle1;
+      const rClip = rawRun || wClip;
+      outClips.push(sampleSmoothLoopClip(wClip, 'Walk_Standard', Math.min(1.65, wClip.duration)));
+      outClips.push(
+        synthesizePhaseAlignedGaitClip(
+          wClip,
+          'Run_Cross',
+          0.68,
+          { FL: 0.25, BR: 0.25, FR: 0.75, BL: 0.75 },
+          { torsoBobAmp: 0.022, torsoBobFreq: 2, attenLimbRot: 1.0, lockGround: true }
+        )
+      );
+      outClips.push(sampleSmoothLoopClip(rClip, 'Run_Bound', rClip.duration));
+    }
   }
 
   // ================= 6, 7, 8: 三套高爆发多样式攻击 =================
@@ -1130,87 +1137,67 @@ export function compileRetargetedRigifyGLB(srcGlbPath, options = {}) {
   };
 
   if (isHornet) {
-    outClips.push(sampleExplosiveAttackClip(rawAtk1, 'Attack_1_StingThrust', 1.02, 0.48));
-    // 攻击二：双前足俯冲扑抓
-    const idleBase = computeCleanWorldFrames(rawIdle1, 0);
-    const atkPeak = computeCleanWorldFrames(rawAtk1, rawAtk1.duration * 0.45);
+    // 1:1 原生蜂针突刺（稳定六足对称收拢，零左右晃动！）
+    const atkSteps = Math.max(28, Math.round(rawAtk1.duration * 36) + 1);
+    const atkFrames = [];
+    const startH = stabilizeHornetLegs(computeCleanWorldFrames(rawIdle1, 0));
+    for (let s = 0; s < atkSteps; s++) {
+      if (s === atkSteps - 1) {
+        atkFrames.push(startH);
+        continue;
+      }
+      const u = s / (atkSteps - 1);
+      const m = stabilizeHornetLegs(computeCleanWorldFrames(rawAtk1, u * rawAtk1.duration));
+      if (u > 0.88) {
+        const b = (u - 0.88) / 0.12;
+        const ease = b * b * (3 - 2 * b);
+        atkFrames.push(m.map((x, i) => lerpMatrix4(x, startH[i], ease)));
+      } else {
+        atkFrames.push(m);
+      }
+    }
+    outClips.push(bakeWorldFramesToClip('Attack_1_StingThrust', rawAtk1.duration, atkFrames));
+
+    // 攻击二：对称俯冲颚咬扑抓
+    const atkPeak = stabilizeHornetLegs(computeCleanWorldFrames(rawAtk1, rawAtk1.duration * 0.45));
     const pounceFrames = [];
     for (let s = 0; s < 38; s++) {
       const u = s === 37 ? 0 : s / 37;
       let w = 0;
-      if (u < 0.30) w = -0.3 * (u / 0.30);
-      else if (u < 0.40) w = -0.3 + 1.3 * (1 - Math.pow(1 - (u - 0.30) / 0.10, 3));
+      if (u < 0.28) w = -0.25 * Math.sin((u / 0.28) * Math.PI * 0.5);
+      else if (u < 0.42) w = -0.25 + 1.25 * (1 - Math.pow(1 - (u - 0.28) / 0.14, 2.5));
       else {
-        const k = (u - 0.40) / 0.60;
+        const k = (u - 0.42) / 0.58;
         w = 1 - k * k * (3 - 2 * k);
       }
-      const mList = lerpMatList(idleBase, atkPeak, Math.max(0, w));
+      const mList = lerpMatList(startH, atkPeak, Math.max(0, w * 0.65));
       mList.forEach((m) => {
-        m.elements[14] += w * 0.32;
+        m.elements[14] += w * 0.30;
         m.elements[13] -= Math.max(0, w) * 0.08;
       });
       pounceFrames.push(mList);
     }
     outClips.push(bakeWorldFramesToClip('Attack_2_TwinClawPounce', 1.06, pounceFrames));
-    // 攻击三：震翼旋冲破甲
-    const spinFrames = [];
-    const center = cleanBoneDefs[fallbackCleanRoot].bindWorldPos;
-    for (let s = 0; s < 38; s++) {
-      const u = s === 37 ? 0 : s / 37;
-      const buzz = computeCleanWorldFrames(rawIdle1, ((u * 4) % 1.0) * rawIdle1.duration);
-      const roll = u > 0.28 && u < 0.72 ? ((u - 0.28) / 0.44) * Math.PI * 2 : 0;
-      const surge = u < 0.30 ? -0.15 * (u / 0.30) : u < 0.42 ? -0.15 + 0.55 * ((u - 0.30) / 0.12) : 0.40 * (1 - (u - 0.42) / 0.58);
-      const rQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22 * Math.sin(u * Math.PI), 0, roll));
-      spinFrames.push(
-        buzz.map((m) => {
-          const pV = new THREE.Vector3(), qV = new THREE.Quaternion(), sV = new THREE.Vector3();
-          m.decompose(pV, qV, sV);
-          pV.sub(center).applyQuaternion(rQ).add(center);
-          pV.z += surge;
-          qV.premultiply(rQ).normalize();
-          return new THREE.Matrix4().compose(pV, qV, unitScale);
-        })
-      );
-    }
-    outClips.push(bakeWorldFramesToClip('Attack_3_WingBuffet', 1.08, spinFrames));
-  } else if (isBipedDino) {
-    // 霸王龙 / 迅猛龙三连高爆发攻击：1. 碎颅狂噬  2. 千钧甩尾  3. 震地飞扑
-    outClips.push(sampleExplosiveAttackClip(rawAtk1, 'Attack_1_CrushBite', 1.14, 0.48));
-    outClips.push(buildGroundedTailWhipClip('Attack_2_TailWhip', 1.18));
 
-    const idleBase = computeCleanWorldFrames(rawIdle1, 0);
-    const jumpClip = rawJump || rawAtk1;
-    const crouchM = computeCleanWorldFrames(jumpClip, jumpClip.duration * 0.14);
-    const leapM = computeCleanWorldFrames(jumpClip, jumpClip.duration * 0.35);
-    const biteM = computeCleanWorldFrames(rawAtk1, rawAtk1.duration * 0.48);
-
-    const strikeM = cleanBoneDefs.map((cb, idx) => {
-      const m = /Head|Neck|Front/i.test(cb.name) ? biteM[idx].clone() : leapM[idx].clone();
-      m.elements[14] += 0.30;
-      return m;
-    });
-    const landM = cleanBoneDefs.map((cb, idx) => {
-      const m = biteM[idx].clone();
-      m.elements[14] += 0.24;
-      return m;
-    });
-    clampFrameToGround(crouchM, true);
-    clampFrameToGround(landM, true);
-
-    const pounceFrames = [];
-    const steps = 42;
-    for (let s = 0; s < steps; s++) {
-      const u = s / (steps - 1);
-      if (s === 0 || s === steps - 1) pounceFrames.push(idleBase);
-      else if (u < 0.30) pounceFrames.push(clampFrameToGround(lerpMatList(idleBase, crouchM, (u / 0.30) ** 1.6), true));
-      else if (u < 0.42) pounceFrames.push(lerpMatList(crouchM, strikeM, 1 - (1 - (u - 0.30) / 0.12) ** 3));
-      else if (u < 0.56) pounceFrames.push(clampFrameToGround(lerpMatList(strikeM, landM, (u - 0.42) / 0.14), false));
-      else {
-        const k = (u - 0.56) / 0.44;
-        pounceFrames.push(clampFrameToGround(lerpMatList(landM, idleBase, k * k * (3 - 2 * k)), true));
+    // 攻击三：悬停连环双毒刺（零横滚零跑脚）
+    const dblFrames = [];
+    for (let s = 0; s < 42; s++) {
+      const u = s === 41 ? 0 : s / 41;
+      const subU = (u * 2) % 1.0;
+      const m = stabilizeHornetLegs(computeCleanWorldFrames(rawAtk1, subU * rawAtk1.duration));
+      if (u > 0.88) {
+        const b = (u - 0.88) / 0.12;
+        dblFrames.push(m.map((x, i) => lerpMatrix4(x, startH[i], b * b * (3 - 2 * b))));
+      } else {
+        dblFrames.push(m);
       }
     }
-    outClips.push(bakeWorldFramesToClip('Attack_3_TwinClawPounce', 1.22, pounceFrames));
+    outClips.push(bakeWorldFramesToClip('Attack_3_WingBuffet', 1.24, dblFrames));
+  } else if (isBipedDino) {
+    // 霸王龙 / 迅猛龙：1. 100% 原速碎颅狂噬  2. 锁地千钧甩尾  3. 100% 原速腾跃飞扑
+    outClips.push(sampleSmoothLoopClip(rawAtk1, 'Attack_1_CrushBite', rawAtk1.duration));
+    outClips.push(buildGroundedTailWhipClip('Attack_2_TailWhip', 1.18));
+    outClips.push(sampleSmoothLoopClip(rawJump || rawAtk1, 'Attack_3_TwinClawPounce', (rawJump || rawAtk1).duration));
   } else {
     // 四足掠食兽 / 有蹄兽 / 四足恐龙 / 蛙 / 蛛：
     // 攻击一：采用解析法双骨骼刚性 IK 合成 100% 对称协调的【双前肢腾空猛扑 / 扬前蹄雷霆践踏】（彻底杜绝拼帧导致的肩颈错位或前爪上翻穿模！）
@@ -1331,20 +1318,20 @@ export function compileRetargetedRigifyGLB(srcGlbPath, options = {}) {
       outClips.push(bakeWorldFramesToClip('Attack_1_TwinPounce', 1.18, pounceFrames));
     }
 
-    // 攻击二：狂暴突进撕咬 / 冲角顶撞
-    outClips.push(sampleExplosiveAttackClip(rawAtk1, 'Attack_2_FierceStrike', 1.12, 0.50));
+    // 攻击二：1:1 原速真实突进撕咬 / 冲角顶撞（消除人为时间扭曲导致的顿卡与滑步！）
+    outClips.push(sampleSmoothLoopClip(rawAtk1, 'Attack_2_FierceStrike', rawAtk1.duration));
 
-    // 攻击三：双后蹄猛踹（有蹄兽原生 Attack_Kick）或 千钧甩尾横扫
+    // 攻击三：双后蹄猛踹 或 千钧甩尾横扫
     if (rawAtk2) {
-      outClips.push(sampleExplosiveAttackClip(rawAtk2, 'Attack_3_SweepKick', 1.14, 0.52));
+      outClips.push(sampleSmoothLoopClip(rawAtk2, 'Attack_3_SweepKick', rawAtk2.duration));
     } else {
       outClips.push(buildGroundedTailWhipClip('Attack_3_TailSweep', 1.16));
     }
   }
 
-  // 9: 受击反馈
+  // 9: 受击反馈（1:1 原速）
   if (rawHit) {
-    outClips.push(sampleExplosiveAttackClip(rawHit, 'Hit_Recoil', 0.85, 0.45));
+    outClips.push(sampleSmoothLoopClip(rawHit, 'Hit_Recoil', rawHit.duration));
   }
 
   // ================= 10: 刚性双骨 IK 零拉伸【死亡一：四肢失力瘫趴】 =================

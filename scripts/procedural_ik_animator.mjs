@@ -839,75 +839,84 @@ function buildAvianFlightClips(boneDefs, nameToIdx, restWorldPos, sampleIKClip, 
   };
 
   return [
-    // 1. 灵动悬停待机（节奏明快 0.88s，消除上下偏移，三段飞羽柔韧扇动 + 腹下双爪轻巧微动！）
-    sampleIKClip('Idle_Calm', 0.88, (u) => {
+    // 1. 空中静息悬停待机：双翼轻柔呼吸扇动，双爪 100% 稳固收拢于腹下（零上下颠簸、零空中跑脚！）
+    sampleIKClip('Idle_Calm', 1.48, (u) => {
       const p = u * Math.PI * 2;
       const localRots = {
-        spine: [0.04, 0, 0],
-        'neck.001': [Math.sin(p) * 0.03, Math.cos(p) * 0.05, 0],
-        head: [-Math.sin(p) * 0.03, Math.sin(p) * 0.06, 0],
-        'thigh.L': [0.22 + Math.sin(p) * 0.08, 0, 0],
-        'shin.L': [0.25, 0, 0],
-        'foot.L': [Math.cos(p) * 0.12, 0, 0],
-        'thigh.R': [0.22 - Math.sin(p) * 0.08, 0, 0],
-        'shin.R': [0.25, 0, 0],
-        'foot.R': [-Math.cos(p) * 0.12, 0, 0],
-        'tail.001': [Math.sin(p - 0.5) * 0.06, 0, 0],
-        'tail.002': [Math.sin(p - 1.0) * 0.08, 0, 0],
-      };
-      setFlightWings(localRots, p, 0.54, 0.06, 0.10);
-      return { rootDp: [0, Math.sin(p - 0.6) * 0.006, 0], localRots };
-    }),
-
-    // 2. 平稳巡航飞掠（零左右乱飘）
-    sampleIKClip('Walk_Standard', 0.84, (u) => {
-      const p = u * Math.PI * 2;
-      const localRots = {
-        spine: [0.10, 0, 0],
-        'neck.001': [-0.05 + Math.sin(p) * 0.03, 0, 0],
-        head: [-0.04, 0, 0],
-        'thigh.L': [0.42 + Math.sin(p) * 0.10, 0, 0],
+        spine: [0.03, 0, 0],
+        'neck.001': [Math.sin(p) * 0.025, Math.cos(p) * 0.04, 0],
+        head: [-Math.sin(p) * 0.025, Math.sin(p) * 0.05, 0],
+        'thigh.L': [0.36, 0, 0],
         'shin.L': [0.28, 0, 0],
-        'thigh.R': [0.42 - Math.sin(p) * 0.10, 0, 0],
+        'foot.L': [0.16, 0, 0],
+        'thigh.R': [0.36, 0, 0],
         'shin.R': [0.28, 0, 0],
-        'tail.001': [Math.sin(p - 0.6) * 0.08, 0, 0],
-        'tail.002': [Math.sin(p - 1.1) * 0.10, 0, 0],
+        'foot.R': [0.16, 0, 0],
+        'tail.001': [Math.sin(p - 0.5) * 0.05, 0, 0],
+        'tail.002': [Math.sin(p - 1.0) * 0.07, 0, 0],
       };
-      setFlightWings(localRots, p, 0.60, 0.04, 0.14);
-      return { rootDp: [0, Math.sin(p - 0.6) * 0.014, 0], localRots };
+      setFlightWings(localRots, p, 0.28, 0.05, 0.06);
+      return { rootDp: [0, Math.sin(p - 0.6) * 0.008, 0], localRots };
     }),
 
-    // 3. 疾跑一：高速疾风交替掠袭
-    sampleIKClip('Run_Cross', 0.56, (u) => {
+    // 2. 行走（空中轻拍双翼巡航）：翅膀优雅轻微拍动，双脚全程安静收拢贴腹，绝不出现空中跑腿！
+    sampleIKClip('Walk_Standard', 1.28, (u) => {
       const p = u * Math.PI * 2;
       const localRots = {
-        spine: [0.20, Math.sin(p) * 0.04, -Math.sin(p) * 0.06],
+        spine: [0.08, 0, 0],
+        'neck.001': [-0.04 + Math.sin(p) * 0.025, 0, 0],
+        head: [-0.04, 0, 0],
+        'thigh.L': [0.46, 0, 0],
+        'shin.L': [0.32, 0, 0],
+        'foot.L': [0.18, 0, 0],
+        'thigh.R': [0.46, 0, 0],
+        'shin.R': [0.32, 0, 0],
+        'foot.R': [0.18, 0, 0],
+        'tail.001': [Math.sin(p - 0.6) * 0.06, 0, 0],
+        'tail.002': [Math.sin(p - 1.1) * 0.08, 0, 0],
+      };
+      setFlightWings(localRots, p, 0.36, 0.04, 0.09);
+      return { rootDp: [0, Math.sin(p - 0.6) * 0.012, 0], localRots };
+    }),
+
+    // 3. 疾跑一（高频振翅破风疾飞）：有力三段振翅前倾急飞，双脚流线型贴尾静止收拢（零跑腿！）
+    sampleIKClip('Run_Cross', 0.68, (u) => {
+      const p = u * Math.PI * 2;
+      const localRots = {
+        spine: [0.18, 0, 0],
         'neck.001': [-0.10, 0, 0],
         head: [-0.08, 0, 0],
-        'thigh.L': [0.48 + Math.sin(p) * 0.24, 0, 0],
-        'foot.L': [Math.cos(p) * 0.22, 0, 0],
-        'thigh.R': [0.48 - Math.sin(p) * 0.24, 0, 0],
-        'foot.R': [-Math.cos(p) * 0.22, 0, 0],
-        'tail.001': [Math.cos(p) * 0.10, Math.sin(p) * 0.08, 0],
+        'thigh.L': [0.58, 0, 0],
+        'shin.L': [0.36, 0, 0],
+        'foot.L': [0.22, 0, 0],
+        'thigh.R': [0.58, 0, 0],
+        'shin.R': [0.36, 0, 0],
+        'foot.R': [0.22, 0, 0],
+        'tail.001': [Math.cos(p) * 0.08, 0, 0],
       };
-      setFlightWings(localRots, p, 0.72, 0.08, 0.18);
-      return { rootDp: [0, Math.sin(p - 0.5) * 0.018, 0], localRots };
+      setFlightWings(localRots, p, 0.64, 0.06, 0.16);
+      return { rootDp: [0, Math.sin(p - 0.5) * 0.020, 0], localRots };
     }),
 
-    // 4. 疾跑二：双翼猛振破空腾跃冲刺
-    sampleIKClip('Run_Bound', 0.72, (u) => {
+    // 4. 疾跑二（强振展翼滑翔冲刺）：两次深幅振翅接流线平展滑翔，双脚全程贴腹收拢！
+    sampleIKClip('Run_Bound', 0.96, (u) => {
       const p = u * Math.PI * 2;
+      const isFlapPhase = u < 0.62;
+      const subP = isFlapPhase ? (u / 0.62) * Math.PI * 4 : 0;
+      const glideEase = isFlapPhase ? 1.0 : Math.exp(-(u - 0.62) * 8);
       const localRots = {
-        spine: [0.18 - Math.sin(p) * 0.08, 0, 0],
+        spine: [0.16 - (isFlapPhase ? Math.sin(subP * 0.5) * 0.04 : 0.03), 0, 0],
         'neck.001': [-0.08, 0, 0],
         head: [-0.08, 0, 0],
-        'thigh.L': [0.52 + Math.sin(p) * 0.18, 0, 0],
-        'foot.L': [Math.cos(p) * 0.22, 0, 0],
-        'thigh.R': [0.52 + Math.sin(p) * 0.18, 0, 0],
-        'foot.R': [Math.cos(p) * 0.22, 0, 0],
+        'thigh.L': [0.60, 0, 0],
+        'shin.L': [0.36, 0, 0],
+        'foot.L': [0.22, 0, 0],
+        'thigh.R': [0.60, 0, 0],
+        'shin.R': [0.36, 0, 0],
+        'foot.R': [0.22, 0, 0],
       };
-      setFlightWings(localRots, p * 2, 0.64, 0.05, 0.16);
-      return { rootDp: [0, Math.sin(p - 0.5) * 0.035, Math.cos(p) * 0.03], localRots };
+      setFlightWings(localRots, subP, 0.62 * glideEase, 0.04, 0.14 * glideEase);
+      return { rootDp: [0, Math.sin(p) * 0.028, 0], localRots };
     }),
 
     // 5. 攻击一：悬停蓄力闪电利喙前啄
